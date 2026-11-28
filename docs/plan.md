@@ -1,7 +1,7 @@
 # Koral Engine — plan
 
 Status: draft, 2026-10-08. This plan builds what [design.md](design.md) describes, in dependency order.
-Milestones prefixed **F** go in the framework (GFX, branch `v2-development`). Milestones prefixed **E** go
+Milestones prefixed **F** go in the framework (Koral, branch `v2-development`). Milestones prefixed **E** go
 in this repository. Each milestone ends at a gate: what has to work, and be tested, before it is done.
 
 ```
@@ -18,7 +18,7 @@ alongside them.
 
 ## Framework
 
-**All five are done** (2026-10-08), on GFX `v2-development`, commits `3978bd9`, `fa211b6`, `8892a65` and
+**All five are done** (2026-10-08), on Koral `v2-development`, commits `3978bd9`, `fa211b6`, `8892a65` and
 `7a1aefd`. Each section below says what was planned. Where what was built differs, a **Built** note says how.
 
 ### F1: Shader reflection for the editor
@@ -321,7 +321,7 @@ and they are taken in this order:
    node gives (`size`, `extent`, `bytes`). A port that can't take the wire says why on a greyed line. One already wired
    says what it is wired from, and choosing it replaces that. Typing filters the list. It always opens, with the first
    port that fits already chosen, and is never wired without asking. `kui::NodeEditor` gains
-   `onWireDroppedOnNode(from, fromOutput, node, at)` (GFX, beside `onWireDropped`), and keditor builds the menu.
+   `onWireDroppedOnNode(from, fromOutput, node, at)` (Koral, beside `onWireDropped`), and keditor builds the menu.
    **Gate:** an image wire let go on a Draw lists its unshown `param.` image ports and wires the one chosen; a wire
    from a Blit's `source` let go on an Image lists `out` and `size`; covered by keditor tests. **Built** (2026-10-21).
 2. **Cost on the canvas.** A Pass shows its GPU time on a badge, and is tinted by its share of the frame. A page in

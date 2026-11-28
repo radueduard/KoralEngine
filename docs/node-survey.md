@@ -2,7 +2,7 @@
 
 Research report, 2026-10-23. Sources: `modules/kgraph/src/catalog.cpp` (every node type), `modules/kgraph/src/runtime.cpp`,
 `docs/kgraph.md`, `docs/editor.md`, `packages/koral/functions/*.kfunc`, `samples/forward-plus/forward_plus.h`, the kor
-headers in `/mnt/w/CLionProjects/GFX/include` and `/mnt/w/CLionProjects/GFX/modules/*/include`, and the web sources cited
+headers in `/mnt/w/CLionProjects/Koral/include` and `/mnt/w/CLionProjects/Koral/modules/*/include`, and the web sources cited
 in section 3.
 
 Abstraction levels used throughout:

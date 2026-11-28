@@ -17,7 +17,7 @@ It starts with three features:
 All three are tied together by **a visual, interactive description of render passes and GPU operations**:
 a node editor.
 
-The engine is written in C++ on top of the Koral framework (`/mnt/w/CLionProjects/GFX`, branch
+The engine is written in C++ on top of the Koral framework (`/mnt/w/CLionProjects/Koral`, branch
 `v2-development`). Scripts are written in Kotlin or C#. The engine lives in this repository, separate from
 the framework.
 
@@ -222,7 +222,7 @@ That has to be built.
 
 ## What the framework needed
 
-Five things, all built on GFX `v2-development` on 2026-10-08. [plan.md](https://github.com/radueduard/KoralEngine/blob/main/docs/plan.md) has the detail.
+Five things, all built on Koral `v2-development` on 2026-10-08. [plan.md](https://github.com/radueduard/KoralEngine/blob/main/docs/plan.md) has the detail.
 
 - **Shaders reflect their specialization constants** and every parameter by name.
 - **Pipelines number their shaders' descriptors**: `SetBinding(name, set, binding)` on each pipeline

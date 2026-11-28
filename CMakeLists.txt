@@ -49,7 +49,7 @@ add_subdirectory(modules/kscript)
 # Without an SDK, only what stands alone is built.
 set(KORAL_FRAMEWORK_DIR "" CACHE PATH "A checkout of the Koral framework, whose stage/<debug|release> is the SDK to build against")
 if(NOT KORAL_FRAMEWORK_DIR)
-    foreach(candidate "$ENV{KORAL_FRAMEWORK_DIR}" "${CMAKE_SOURCE_DIR}/../CLionProjects/GFX" "${CMAKE_SOURCE_DIR}/../GFX" "${CMAKE_SOURCE_DIR}/../Koral")
+    foreach(candidate "$ENV{KORAL_FRAMEWORK_DIR}" "${CMAKE_SOURCE_DIR}/../CLionProjects/Koral" "${CMAKE_SOURCE_DIR}/../Koral")
         if(candidate AND EXISTS "${candidate}/stage")
             get_filename_component(candidate "${candidate}" ABSOLUTE)
             set(KORAL_FRAMEWORK_DIR "${candidate}" CACHE PATH "A checkout of the Koral framework, whose stage/<debug|release> is the SDK to build against" FORCE)

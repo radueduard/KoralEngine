@@ -2,7 +2,7 @@
 
 `modules/kgraph` is a scene's pass graph: the nodes the editor will draw, kept as data, and the runtime
 that turns them into GPU objects and render passes. It links the framework and kecs. It is built only
-when the Koral SDK is found (`-DCMAKE_PREFIX_PATH=<GFX>/stage/debug`).
+when the Koral SDK is found (`-DCMAKE_PREFIX_PATH=<Koral>/stage/debug`).
 
 ```cpp
 kgraph::Graph graph;
