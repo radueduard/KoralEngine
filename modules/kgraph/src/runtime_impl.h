@@ -98,17 +98,49 @@ namespace kgraph
         }
 
         /** What one input of a node comes to: a value, or the resource it is wired to. */
+        struct Output {
+            Value value;
+            std::shared_ptr<Resource> resource;
+            std::vector<Output> items {};           // a list that has a resource in it, or in a list of it: what each is. A list of values is `value`.
+        };
+
         struct Resolved {
             Value value;
             std::shared_ptr<Resource> resource;
             bool linked = false;
+            std::vector<Output> items {};    // as an Output's
         };
         using Inputs = std::map<std::string, Resolved>;
 
-        struct Output {
-            Value value;
-            std::shared_ptr<Resource> resource;
-        };
+        /** The things a list holds, each a value, a resource or a list of them; nothing when it is no list. A vector is the list of its numbers. */
+        template <typename Given>
+        std::optional<std::vector<Output>> ItemsOf(const Given& given)
+        {
+            if (!given.items.empty()) return given.items;
+            const auto* values = given.resource ? nullptr : given.value.Items();
+            if (!values) return std::nullopt;
+            std::vector<Output> items;
+            items.reserve(values->size());
+            for (const Value& value : *values) items.push_back(Output { value, nullptr });
+            return items;
+        }
+        /** How many things a list holds; nothing when it is no list. */
+        template <typename Given>
+        std::optional<std::size_t> LengthOf(const Given& given)
+        {
+            if (!given.items.empty()) return given.items.size();
+            const auto* values = given.resource ? nullptr : given.value.Items();
+            return values ? std::optional(values->size()) : std::nullopt;
+        }
+        /** Things as one list. */
+        inline Output ListOf(std::vector<Output> items)
+        {
+            if (std::ranges::any_of(items, [](const Output& item) { return item.resource || !item.items.empty(); })) return Output { {}, nullptr, std::move(items) };
+            Value::List values;
+            values.reserve(items.size());
+            for (Output& item : items) values.push_back(std::move(item.value));
+            return Output { Value(std::move(values)), nullptr };
+        }
 
         template <typename T> using Expected = std::expected<T, std::string>;
         inline std::unexpected<std::string> Fail(std::string message) { return std::unexpected(std::move(message)); }
@@ -388,7 +420,10 @@ namespace kgraph
             std::optional<Seen> seen;
         };
 
-        /** A ForEach node's (or an Entities node's): who has its component now, and what of each of them it gives. */
+        /** How many elements a Grid has at most: each is worked out on the CPU, all of them in one frame when anything they are worked out from changes. */
+        static constexpr std::size_t MostCells = 1u << 20;
+
+        /** A ForEach node's (or an Entities node's): who has its component now, and what of each of them it gives. A Grid's: how many, of no entity. */
         struct EntityList {
             kecs::ComponentId component = kecs::NoComponent;
             std::string shape;                                  // the component's fields when it was built: built again when they change
@@ -412,6 +447,13 @@ namespace kgraph
             std::map<kecs::ComponentId, std::vector<std::byte>> nones;     // a component of nothing, each: what its outputs are with no entity
             std::vector<kecs::Entity> entities;                 // as of this frame, parents before their children — or grouped
             std::size_t repeat = 1;                             // how many elements each entity is, one after another
+            /** A Grid's: elements of no entity, so many along x, y and z. */
+            struct Cells {
+                std::size_t x = 0, y = 0, z = 0;
+            };
+            std::optional<Cells> cells;
+            /** A ForEachItem's: elements of no entity, one for each thing in a list of values. */
+            std::optional<Value::List> things;
             bool grouped = false;                               // a Filter's, grouped by a component: each entity's group is said
             std::vector<std::uint32_t> groupOf;                 // grouped: each entity's group, from 0
             // What the entities were found from, kept while it is the same: none was made, destroyed, given or rid of a
@@ -434,7 +476,7 @@ namespace kgraph
             std::uint64_t version = 0;                          // goes up each time its entities are found again: what a Filter of it keeps
 
             /** How many elements there are: an entity's after another's. */
-            [[nodiscard]] std::size_t Rows() const { return entities.size() * repeat; }
+            [[nodiscard]] std::size_t Rows() const { return things ? things->size() : cells ? cells->x * cells->y * cells->z : entities.size() * repeat; }
         };
 
         /**
@@ -1243,15 +1285,21 @@ namespace kgraph
             return operations;
         }
 
-        /** The numbers of a vector, or of a number as a vector of one. */
+        /** The numbers of a vector, or of a number as a vector of one; of a list of vectors or matrices, all of theirs, one after another. */
         inline Expected<std::vector<double>> NumbersOf(const Value& value, const char* name)
         {
             if (const double* number = value.Number()) return std::vector<double> { *number };
-            const auto* items = value.Items();
-            if (!items || items->empty() || !std::ranges::all_of(*items, [](const Value& v) { return v.Number() != nullptr; }))
-                return Fail(std::format("'{}' is a vector", name));
             std::vector<double> out;
-            for (const auto& item : *items) out.push_back(*item.Number());
+            const auto take = [&](const auto& self, const Value& of) -> bool {
+                const auto* items = of.Items();
+                if (!items || items->empty()) return false;
+                for (const Value& item : *items) {
+                    if (const double* number = item.Number()) out.push_back(*number);
+                    else if (!self(self, item)) return false;
+                }
+                return true;
+            };
+            if (!take(take, value)) return Fail(std::format("'{}' is a vector", name));
             return out;
         }
 
@@ -1643,8 +1691,10 @@ namespace kgraph
         std::map<std::string, std::string, std::less<>> unbatched;
         /// The Repeats whose count is wired, as the graph was written out (Expansion::wiredCounts), and how many turns each
         /// was written out with — as what it is wired from last gave.
-        std::map<std::string, Link, std::less<>> wiredCounts;
+        std::map<std::string, WiredCount, std::less<>> wiredCounts;
         std::map<std::string, int, std::less<>> loopCounts;
+        int writingAgain = 0;                               // how many times round Run is, for loops wired from what it worked out
+        std::set<std::string, std::less<>> itemsAsked;      // the Collects whose `items` something is wired from
 
         /** Whether a Bundle gave node @p id its input @p name, rather than a wire or a value of its own. */
         [[nodiscard]] bool FromBundle(const std::string_view id, const std::string& name) const;
@@ -1678,6 +1728,15 @@ namespace kgraph
         [[nodiscard]] const Condition* FindCondition(std::string_view name) const;
         /** The engine's own conditions. */
         static const std::map<std::string, Condition, std::less<>>& EngineConditions();
+        // The scripts' functions a ScriptFunction node calls, by name: as the resource scripts are kept.
+        struct FunctionScripted {
+            ScriptFunction function;
+            std::vector<std::size_t> widths;    // of each parameter, how many numbers
+            std::size_t returned = 0;           // of what it returns — of each of them, when it returns a list
+            std::uint64_t generation = 0;
+        };
+        std::map<std::string, FunctionScripted, std::less<>> scriptFunctions;
+        [[nodiscard]] const FunctionScripted* ScriptFunctionNamed(std::string_view name) const;
         std::uint64_t scriptsVersion = 0, scriptsSeen = 0;
         [[nodiscard]] const Scripted* ScriptNamed(const std::string_view name) const;
         [[nodiscard]] std::uint64_t ScriptsVersion() const;
@@ -1924,6 +1983,8 @@ namespace kgraph
         static Expected<void> BuildJitter(const Inputs& inputs, Built& out);
 
         Expected<void> BuildValue(const Node& node, const Inputs& inputs, Built& out);
+        /** A ScriptFunction: its function called with its inputs, as BuildValue works any value out. */
+        Expected<void> CallScriptFunction(const Inputs& inputs, Built& out) const;
 
         /** What the default meshes have of their surface's directions: the source's, for a runtime that follows another. */
         [[nodiscard]] Tangents DefaultTangents() const;
@@ -2239,6 +2300,34 @@ namespace kgraph
          */
         bool Follows(const std::string& id, std::set<std::string>& sources, std::vector<std::string>& chain, std::map<std::string, bool>& seen) const;
 
+        /** Whether a node is a loop of values alone, of no entity: one that can be inside another loop. */
+        static bool IsLoopOfValues(const Node& node) { return node.type == "ForEachItem" || node.type == "Grid"; }
+
+        /** The loops that loop @p id is in by what it is wired from — its `inside`, the list it goes through — and those they are in. */
+        const std::set<std::string>& LoopsAround(const std::string& id) const;
+
+        /**
+         * Of @p loops, the one inside all the others: wired from them, or a loop of values where the others are of entities.
+         * Empty, with @p error saying which, when two are neither inside the other.
+         */
+        std::string InnermostOf(const std::set<std::string>& loops, std::string* error = nullptr) const;
+
+        /** What a Collect gathers: the turns of the innermost loop its value follows. In another loop, it has a list for each of that one's. */
+        struct Gathering {
+            std::string source;                             // that loop; empty, when its value follows none
+            std::vector<std::string> inner;                 // what is worked out again for each of its elements, in order
+            std::vector<std::string> all;                   // and what is besides, for the loops it is in
+            std::set<std::string> loops;                    // every loop its value follows
+            std::set<std::string, std::less<>> asked;       // what is wired from that loop's outputs
+            std::string error;
+        };
+        const Gathering& GatheringOf(const Node& collect) const;
+        mutable std::map<std::string, Gathering, std::less<>> gatherings;               // of the current graph, as each was asked for
+        mutable std::map<std::string, std::set<std::string>, std::less<>> loopsAround;
+
+        /** The outputs of @p source that @p chain is wired from, inside the Collects of it as well: into @p asked. */
+        void AskedOf(const std::string& source, const std::vector<std::string>& chain, std::set<std::string, std::less<>>& asked) const;
+
         /**
          * A Collect's list: the value wired to it, as each element of the ForEach it follows has it, one after another —
          * worked out again for each, as a buffer's elements are. Of a value that follows none, that one value.
@@ -2440,6 +2529,9 @@ namespace kgraph
 
         /** The values wired into a node, as they are now: what a resource made of them is compared with. */
         std::string WiredValues(const Node& node) const;
+
+        /** The number wired into a Switch's or an Item's `index`, as it is now: which resource it chose is compared with it. */
+        std::string WiredIndex(const Node& node) const;
 
         /** Which outputs of each Reference are wired to something: what it has to keep up to date. */
         void ReadFromReferences(const Graph& graph);

@@ -226,6 +226,13 @@ internal object Native {
     val TEST: FunctionDescriptor = FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, ADDRESS)
     val kengine_condition_register = call("kengine_condition_register", JAVA_BOOLEAN, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, ADDRESS)
     val kengine_condition_unregister = call("kengine_condition_unregister", null, ADDRESS, ADDRESS)
+    /** KengineFunctionArgument: name, type, initial. */
+    val FUNCTION_ARGUMENT: StructLayout = MemoryLayout.structLayout(ADDRESS.withName("name"), ADDRESS.withName("type"), ADDRESS.withName("initial"))
+    /** KengineFunctionCallbacks: user, then call. */
+    val FUNCTION_CALLBACKS: StructLayout = MemoryLayout.structLayout(ADDRESS, ADDRESS)
+    val FUNCTION_CALL: FunctionDescriptor = FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS, ADDRESS)
+    val kengine_function_register = call("kengine_function_register", JAVA_BOOLEAN, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS)
+    val kengine_function_unregister = call("kengine_function_unregister", null, ADDRESS, ADDRESS)
 
     /** KengineAttribute: the semantic, the type and count of its numbers, and the numbers. */
     val ATTRIBUTE: StructLayout = MemoryLayout.structLayout(ADDRESS.withName("semantic"), JAVA_INT.withName("type"), JAVA_INT.withName("count"), ADDRESS.withName("data"))

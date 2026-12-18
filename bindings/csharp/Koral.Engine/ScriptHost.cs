@@ -47,9 +47,12 @@ public sealed unsafe class ScriptHost : IDisposable
     private readonly Dictionary<string, RegisteredResource> _resources = [];
     private readonly Dictionary<string, RegisteredPass> _passes = [];
     private readonly Dictionary<string, RegisteredCondition> _conditions = [];
+    private readonly Dictionary<string, RegisteredFunction> _functions = [];
 
     /// <summary>The conditions the scripts declare, by the name a node's <c>conditions</c> gives them: <c>&lt;Class&gt;.&lt;function&gt;</c>.</summary>
     public IReadOnlyCollection<string> ConditionNames => _conditions.Keys;
+    /// <summary>The functions the scripts declare for the graph, by the name a ScriptFunction node gives them: <c>&lt;Class&gt;.&lt;function&gt;</c>.</summary>
+    public IReadOnlyCollection<string> FunctionNames => _functions.Keys;
     private string _snapshot = "", _pending = "";
     private DateTime _pendingSince, _lastPoll;
     private int _generation;
@@ -108,7 +111,11 @@ public sealed unsafe class ScriptHost : IDisposable
     /// <summary>Loads the scripts as they are now. False, changing nothing, when they do not compile.</summary>
     public bool Reload()
     {
-        if (ApplyInPlace()) return true;
+        if (ApplyInPlace())
+        {
+            if (_world.Shown.Count > 0) Koral.UI.Ui.ReassembleAll();     // an edited Build, shown at once
+            return true;
+        }
 
         ScriptContext context;
         List<Type> types;
@@ -127,9 +134,10 @@ public sealed unsafe class ScriptHost : IDisposable
         // The layouts first: a field a script cannot keep is an error like one of the compiler's, and changes nothing.
         var layouts = new List<(Type Type, ScriptLayout Layout)>();
         var conditionTypes = types.Where(t => t.IsSubclassOf(typeof(Conditions))).ToList();
+        var functionTypes = types.Where(t => t.IsSubclassOf(typeof(GraphFunctions))).ToList();
         try
         {
-            foreach (var type in types.Except(conditionTypes)) layouts.Add((type, ScriptLayout.Of(type)));
+            foreach (var type in types.Except(conditionTypes).Except(functionTypes)) layouts.Add((type, ScriptLayout.Of(type)));
         }
         catch (EngineException e)
         {
@@ -144,6 +152,7 @@ public sealed unsafe class ScriptHost : IDisposable
         foreach (var registered in _registered.Values) Native.kengine_script_unregister(_world.Document, registered.Layout.Name);
         foreach (var registered in _registered.Values) registered.Free();
         _registered.Clear();
+        _world.CloseInterfaces();
         foreach (var resource in _resources.Values) Native.kengine_resource_script_unregister(_world.Document, resource.Layout.Name);
         foreach (var resource in _resources.Values) resource.Free();
         _resources.Clear();
@@ -151,8 +160,20 @@ public sealed unsafe class ScriptHost : IDisposable
         foreach (var pass in _passes.Values) pass.Free();
         _passes.Clear();
         UnregisterConditions();
+        UnregisterFunctions();
 
         var failed = new List<string>();
+        // Each [GraphFunction] function of a GraphFunctions class: one a ScriptFunction node can call.
+        foreach (var type in functionTypes)
+            foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (method.GetCustomAttribute<GraphFunctionAttribute>() is null) continue;
+                var function = new RegisteredFunction(_world, $"{type.Name}.{method.Name}", method);
+                if (function.Problem is { } problem) { failed.Add($"{function.Name}: {problem}"); continue; }
+                if (_functions.ContainsKey(function.Name)) { failed.Add($"{function.Name}: there is another of that name — a graph's function has no overloads"); continue; }
+                if (function.Register()) _functions[function.Name] = function;
+                else { failed.Add($"{function.Name}: {Native.LastError()}"); function.Free(); }
+            }
         // Each [Condition(N)] function of a Conditions class: one the graph's ForEach and Filter nodes can name.
         foreach (var type in conditionTypes)
             foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly))
@@ -212,6 +233,7 @@ public sealed unsafe class ScriptHost : IDisposable
             registered.Free();
         }
         _registered.Clear();
+        _world.CloseInterfaces();
         foreach (var resource in _resources.Values)
         {
             Native.kengine_resource_script_unregister(_world.Document, resource.Layout.Name);
@@ -225,6 +247,7 @@ public sealed unsafe class ScriptHost : IDisposable
         }
         _passes.Clear();
         UnregisterConditions();
+        UnregisterFunctions();
         if (_context is not null) Unload(_context);
         _context = null;
         _running = null;
@@ -238,6 +261,134 @@ public sealed unsafe class ScriptHost : IDisposable
             condition.Free();
         }
         _conditions.Clear();
+    }
+
+    private void UnregisterFunctions()
+    {
+        foreach (var function in _functions.Values)
+        {
+            Native.kengine_function_unregister(_world.Document, function.Name);
+            function.Free();
+        }
+        _functions.Clear();
+    }
+
+    // ---- one function of the graph's, registered ---------------------------------------------------------------
+
+    /// <summary>A GraphFunctions class's [GraphFunction] function, as a ScriptFunction node calls it.</summary>
+    private sealed unsafe class RegisteredFunction
+    {
+        private readonly World _world;
+        private readonly MethodInfo _method;
+        private readonly ParameterInfo[] _parameters;
+        private readonly (Type Type, int Width)[] _takes;
+        private readonly object[] _arguments;       // kept: it is called once an element of a loop
+        private readonly int _returns;              // how many numbers: each, of an array
+        private double* _list;                      // an array it returned: the engine reads it before the next call
+        private int _room;
+        private MethodInvoker? _invoker;
+        private GCHandle _self;
+        private IntPtr _error;      // why the last call could not be: the engine reads it before the next
+        private bool _complained;
+
+        public string Name { get; }
+        /// <summary>Why it cannot be one: what is wrong with how it is written. Null when nothing is.</summary>
+        public string? Problem { get; }
+
+        public RegisteredFunction(World world, string name, MethodInfo method)
+        {
+            const string can = "a number (float, double, int, uint), a bool, a Vec2, Vec3 or Vec4, or a Mat4, or an array of them";
+            _world = world;
+            Name = name;
+            _method = method;
+            _parameters = method.GetParameters();
+            _takes = new (Type, int)[_parameters.Length];
+            _arguments = new object[_parameters.Length];
+            _returns = FunctionValues.Of(method.ReturnType)?.Width ?? 0;
+            if (!method.IsStatic || !method.IsPublic) Problem = "a graph's function is public and static";
+            else if (FunctionValues.Of(method.ReturnType) is null) Problem = $"it returns a {method.ReturnType.Name}: what it returns is {can}";
+            for (var i = 0; i < _parameters.Length && Problem is null; ++i)
+            {
+                var type = _parameters[i].ParameterType;
+                if (FunctionValues.Of(type) is { } known) _takes[i] = (type, known.Width);
+                else Problem = $"its argument '{_parameters[i].Name}' is a {type.Name}: an argument is {can}";
+            }
+        }
+
+        public bool Register()
+        {
+            _invoker = MethodInvoker.Create(_method);
+            _self = GCHandle.Alloc(this);
+            var callbacks = new KengineFunctionCallbacks { User = GCHandle.ToIntPtr(_self), Call = &OnCall };
+            var texts = new List<IntPtr>();
+            IntPtr Utf8(string? text) { if (text is null) return IntPtr.Zero; var at = Marshal.StringToCoTaskMemUTF8(text); texts.Add(at); return at; }
+            try
+            {
+                var arguments = stackalloc KengineFunctionArgument[Math.Max(_parameters.Length, 1)];
+                for (var i = 0; i < _parameters.Length; ++i)
+                    arguments[i] = new KengineFunctionArgument { Name = (byte*)Utf8(_parameters[i].Name), Type = (byte*)Utf8(FunctionValues.Of(_parameters[i].ParameterType)!.Value.Name),
+                                                                 Initial = (byte*)Utf8(FunctionValues.Initial(_parameters[i])) };
+                return Native.kengine_function_register(_world.Document, Name, arguments, (nuint)_parameters.Length,
+                                                        FunctionValues.Of(_method.ReturnType)!.Value.Name, &callbacks);
+            }
+            finally
+            {
+                foreach (var text in texts) Marshal.FreeCoTaskMem(text);
+            }
+        }
+
+        public void Free()
+        {
+            if (_self.IsAllocated) _self.Free();
+            if (_error != IntPtr.Zero) { Marshal.FreeCoTaskMem(_error); _error = IntPtr.Zero; }
+            NativeMemory.Free(_list);
+            _list = null;
+            _room = 0;
+        }
+
+        private byte* Call(double* given, ReadOnlySpan<nuint> lengths, double* result, double** list, nuint* listCount)
+        {
+            if (_error != IntPtr.Zero) { Marshal.FreeCoTaskMem(_error); _error = IntPtr.Zero; }
+            try
+            {
+                var at = 0;
+                for (var i = 0; i < _takes.Length; ++i)
+                {
+                    _arguments[i] = FunctionValues.From(new ReadOnlySpan<double>(given + at, (int)lengths[i]), _takes[i].Type);
+                    at += (int)lengths[i];
+                }
+                var returned = _invoker!.Invoke(null, _arguments.AsSpan()!);
+                if (!_method.ReturnType.IsArray)
+                {
+                    FunctionValues.Into(returned, new Span<double>(result, _returns));
+                    return null;
+                }
+                // None is a list of nothing.
+                var all = returned as Array;
+                var count = (all?.Length ?? 0) * _returns;
+                if (count > _room || _list is null)
+                {
+                    _room = Math.Max(count, 16);
+                    _list = (double*)NativeMemory.Realloc(_list, (nuint)_room * sizeof(double));
+                }
+                for (var i = 0; i * _returns < count; ++i) FunctionValues.Into(all!.GetValue(i), new Span<double>(_list + i * _returns, _returns));
+                *list = _list;
+                *listCount = (nuint)count;
+                return null;
+            }
+            catch (Exception e)
+            {
+                // Said once, whatever the number of elements: the node says it too, of the first.
+                if (!_complained) { _complained = true; Log.Error($"[scripts] {Name} threw: {e}"); }
+                _error = Marshal.StringToCoTaskMemUTF8($"it threw {e.GetType().Name}: {e.Message}");
+                return (byte*)_error;
+            }
+        }
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+        private static byte* OnCall(IntPtr user, double* given, nuint* lengths, nuint count, double* result, double** list, nuint* listCount) =>
+            GCHandle.FromIntPtr(user).Target is RegisteredFunction registered
+                ? registered.Call(given, new ReadOnlySpan<nuint>(lengths, (int)count), result, list, listCount) : null;
     }
 
     // ---- one condition, registered -----------------------------------------------------------------------------
@@ -976,7 +1127,7 @@ public sealed unsafe class ScriptHost : IDisposable
         var assembly = context.LoadFromStream(pe, pdb);
         var types = assembly.GetExportedTypes()
             .Where(t => t.IsClass && !t.IsAbstract && (((t.IsSubclassOf(typeof(Setup)) || t.IsSubclassOf(typeof(ResourceScript)) || t.IsSubclassOf(typeof(PassScript))) && t.GetConstructor(Type.EmptyTypes) is not null)
-                                                       || t.IsSubclassOf(typeof(Conditions))))
+                                                       || t.IsSubclassOf(typeof(Conditions)) || t.IsSubclassOf(typeof(GraphFunctions))))
             .OrderBy(t => t.FullName, StringComparer.Ordinal)
             .ToList();
         return (context, types, MetadataUpdater.IsSupported ? Running.Of(compilation, assembly, pe.ToArray()) : null);
@@ -1141,6 +1292,7 @@ public sealed unsafe class ScriptHost : IDisposable
         if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is string trusted)
             foreach (var path in trusted.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)) paths.Add(path);
         paths.Add(typeof(Scene).Assembly.Location);
+        paths.Add(typeof(Koral.UI.Ui).Assembly.Location);
         paths.Add(typeof(Script).Assembly.Location);
         return s_references = paths.Where(File.Exists).Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToList();
     }

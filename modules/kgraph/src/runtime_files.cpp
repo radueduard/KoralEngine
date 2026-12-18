@@ -537,15 +537,30 @@ namespace kgraph
     auto Runtime::Impl::Recount() -> bool
     {
             bool changed = false;
-            for (const auto& [repeat, link] : wiredCounts) {
-                const auto source = built.find(link.node);
-                if (source == built.end() || !source->second.status.ok) continue;
-                const auto output = source->second.outputs.find(link.output);
-                const double* number = output == source->second.outputs.end() ? nullptr : output->second.value.Number();
-                if (!number || !std::isfinite(*number)) continue;
-                const int count = static_cast<int>(std::clamp(std::llround(*number), -1ll, 257ll));
+            for (const auto& [repeat, wired] : wiredCounts) {
+                // What each of what it is wired from gives: the number, or how many things the list has. The least of them.
+                std::optional<int> least;
+                bool known_ = true;
+                for (const Link& link : wired.from) {
+                    const auto source = built.find(link.node);
+                    if (source == built.end() || !source->second.status.ok) { known_ = false; break; }
+                    const auto output = source->second.outputs.find(link.output);
+                    if (output == source->second.outputs.end()) { known_ = false; break; }
+                    int count = 0;
+                    if (wired.lists) {
+                        const auto length = LengthOf(output->second);
+                        count = length ? static_cast<int>(std::min<std::size_t>(*length, 257)) : -1;
+                    } else {
+                        const double* number = output->second.value.Number();
+                        if (!number || !std::isfinite(*number)) { known_ = false; break; }
+                        count = static_cast<int>(std::clamp(std::llround(*number), -1ll, 257ll));
+                    }
+                    least = std::min(least.value_or(count), count);
+                }
+                if (!known_ || !least) continue;
+                const int count = *least;
                 const auto known = loopCounts.find(repeat);
-                if ((known == loopCounts.end() ? 1 : known->second) == count) continue;
+                if ((known == loopCounts.end() ? wired.Before() : known->second) == count) continue;
                 loopCounts[repeat] = count;
                 changed = true;
             }
@@ -596,7 +611,7 @@ namespace kgraph
         }
 
     auto Runtime::Impl::IsEach(const std::string_view type) -> bool
-    { return type == "ForEach" || type == "Entities" || type == "Filter" || type == "Entity"; }
+    { return type == "ForEach" || type == "Entities" || type == "Filter" || type == "Entity" || type == "Grid" || type == "ForEachItem"; }
 
     auto Runtime::Impl::IsMapped(const std::string_view type) -> bool
     { return type == "ShaderBuffer" || type == "BufferBuilder"; }
@@ -907,6 +922,32 @@ namespace kgraph
                 ReadBack(out);
             } else if (type == "Keep") {
                 set("valid", out.recorded && out.recorded->load() > 0);
+            } else if (type == "Grid") {
+                EntityList::Cells cells;
+                for (const auto& [port, into] : { std::pair { "countX", &cells.x }, std::pair { "countY", &cells.y }, std::pair { "countZ", &cells.z } }) {
+                    const auto given = inputs.find(port);
+                    // One not given is what it starts as.
+                    const NodeType* grid = FindType(type);
+                    const Value& said = given != inputs.end() && !given->second.value.IsNull() ? given->second.value : std::ranges::find(grid->inputs, port, &Port::name)->initial;
+                    const double* count = said.Number();
+                    if (!count || *count < 0 || *count != std::floor(*count)) return Fail(std::format("'{}' is how many elements along it: a whole number, from 0", port));
+                    if (*count > MostCells) return Fail(std::format("'{}' is {}: a Grid has up to {} elements — more are the Instances function's, made on the GPU", port, *count, MostCells));
+                    *into = static_cast<std::size_t>(*count);
+                }
+                if (cells.x * cells.y * cells.z > MostCells)
+                    return Fail(std::format("{} by {} by {} is {} elements: a Grid has up to {} — more are the Instances function's, made on the GPU", cells.x, cells.y, cells.z, cells.x * cells.y * cells.z, MostCells));
+                if (!out.listed) out.listed = std::make_shared<EntityList>();
+                out.listed->cells = cells;
+                SetRow(out, 0);
+            } else if (type == "ForEachItem") {
+                const auto given = inputs.find("list");
+                if (given == inputs.end()) return Fail("'list' is the list it goes through: a Collect's, a Group's, a script's function's");
+                if (!given->second.items.empty()) return Fail("'list' has images, buffers or other resources in it, and this goes through values: a Repeat `over` it is a node for each");
+                const auto* things = given->second.value.Items();
+                if (!things) return Fail("'list' is a list");
+                if (!out.listed) out.listed = std::make_shared<EntityList>();
+                if (out.listed->things != *things) { out.listed->things = *things; ++out.listed->version; }
+                SetRow(out, 0);
             } else if (IsEach(type)) {
                 // A ForEach is of a component; an Entities node of every entity; a Filter of those of the node it is wired.
                 const bool all = type == "Entities", filter = type == "Filter";
@@ -1204,7 +1245,17 @@ namespace kgraph
                 // What fills a Draw's buffer of each instance's: no resource of its own — the Draw it is wired to makes the
                 // buffer, of these entities.
                 out.outputs.try_emplace("instances");
+                // One entity's mesh or picture is what is wired from it was built with, as any node's resource is: another —
+                // its entity made after the graph was, its mesh made by a script, given another — is built with again.
+                std::vector<std::pair<std::string, const Resource*>> held;
+                if (one && out.stamp != 0)
+                    for (const auto& read : list.fields)
+                        if (const auto it = read.resource ? out.outputs.find(read.output) : out.outputs.end(); it != out.outputs.end()) held.emplace_back(read.output, it->second.resource.get());
                 SetRow(out, 0);
+                if (std::ranges::any_of(held, [&](const auto& was) { return out.outputs.at(was.first).resource.get() != was.second; })) {
+                    out.stamp = ++counter;
+                    stale = true;
+                }
             }
             return {};
         }
@@ -1328,6 +1379,23 @@ namespace kgraph
                 if (it != out.outputs.end()) it->second.value = std::move(value);
                 else out.outputs[std::string(name)].value = std::move(value);
             };
+            if (list.things) {
+                // Of no entity, but of a list: the thing, and which it is.
+                set("item", index < list.things->size() ? (*list.things)[index] : Value());
+                set("index", static_cast<double>(index));
+                set("count", static_cast<double>(list.things->size()));
+                return;
+            }
+            if (list.cells) {
+                // Of no entity: which it is, and nothing else.
+                const std::size_t across = std::max<std::size_t>(list.cells->x, 1), up = std::max<std::size_t>(list.cells->y, 1);
+                set("index", static_cast<double>(index));
+                set("x", static_cast<double>(index % across));
+                set("y", static_cast<double>(index / across % up));
+                set("z", static_cast<double>(index / across / up));
+                set("count", static_cast<double>(list.Rows()));
+                return;
+            }
             const std::size_t repeat = std::max<std::size_t>(list.repeat, 1), which = index / repeat;
             const bool present = world && which < list.entities.size();
             const kecs::Entity entity = present ? list.entities[which] : kecs::NullEntity;
@@ -1453,7 +1521,27 @@ namespace kgraph
                 sources.insert(id);
                 return seen[id] = true;
             }
-            if (!WorksOut(*node) || node->type == "Collect") return false;     // a Collect is of every element at once
+            // A Collect is of every element of the loop it gathers at once — and of each element of a loop that one is in.
+            if (node->type == "Collect") {
+                const Gathering& gathering = GatheringOf(*node);
+                if (gathering.source.empty()) return false;
+                bool follows = false;
+                for (const auto& loop : gathering.loops)
+                    if (loop != gathering.source && Follows(loop, sources, chain, seen)) follows = true;
+                const auto loopOfValues = [&](const std::string& each) { const Node* of = CurrentNode(each); return of && IsLoopOfValues(*of); };
+                for (const auto& each : gathering.all)
+                    if (!loopOfValues(each) && !std::ranges::contains(gathering.inner, each) && Follows(each, sources, chain, seen)) follows = true;
+                // The loop itself, when what it goes through is another for each.
+                if (loopOfValues(gathering.source)) {
+                    bool another = false;
+                    for (const auto& [name, input] : CurrentNode(gathering.source)->inputs)
+                        if (input.link && Follows(input.link->node, sources, chain, seen)) { follows = true; another = another || name != "inside"; }
+                    if (another && !std::ranges::contains(chain, gathering.source)) chain.push_back(gathering.source);
+                }
+                if (follows) chain.push_back(id);
+                return seen[id] = follows;
+            }
+            if (!WorksOut(*node)) return false;
             bool follows = false;
             for (const auto& input : node->inputs | std::views::values)
                 if (input.link && Follows(input.link->node, sources, chain, seen)) follows = true;
@@ -1464,41 +1552,124 @@ namespace kgraph
             return seen[id] = follows;
         }
 
+    auto Runtime::Impl::LoopsAround(const std::string& id) const -> const std::set<std::string>&
+    {
+            const auto [at, fresh] = loopsAround.try_emplace(id);
+            const Node* node = fresh && current ? CurrentNode(id) : nullptr;
+            if (!node || !IsLoopOfValues(*node)) return at->second;
+            std::set<std::string> around;
+            std::vector<std::string> chain;
+            std::map<std::string, bool> seen;
+            for (const auto& input : node->inputs | std::views::values)
+                if (input.link) Follows(input.link->node, around, chain, seen);
+            for (const auto& each : std::set(around)) {
+                const auto& further = LoopsAround(each);
+                around.insert(further.begin(), further.end());
+            }
+            around.erase(id);
+            return at->second = std::move(around);
+        }
+
+    auto Runtime::Impl::InnermostOf(const std::set<std::string>& loops, std::string* error) const -> std::string
+    {
+            const auto ofValues = [&](const std::string& id) { const Node* node = current ? CurrentNode(id) : nullptr; return node && IsLoopOfValues(*node); };
+            const auto within = [&](const std::string& loop, const std::string& of) {
+                return LoopsAround(loop).contains(of) || (ofValues(loop) && !ofValues(of) && !LoopsAround(of).contains(loop));
+            };
+            for (const auto& loop : loops)
+                if (std::ranges::all_of(loops, [&](const std::string& other) { return other == loop || within(loop, other); })) return loop;
+            if (error)
+                for (const auto& one : loops)
+                    for (const auto& other : loops)
+                        if (one < other && !within(one, other) && !within(other, one) && error->empty())
+                            *error = std::format("it follows two loops, '{}' and '{}', neither inside the other{}", one, other,
+                                                 ofValues(one) ? ": wire any value of the outer one to the other's 'inside'" : "");
+            return {};
+        }
+
+    auto Runtime::Impl::GatheringOf(const Node& collect) const -> const Gathering&
+    {
+            const auto [at, fresh] = gatherings.try_emplace(collect.id);
+            if (!fresh) return at->second;
+            Gathering made;
+            const auto wired = collect.inputs.find("value");
+            if (wired == collect.inputs.end() || !wired->second.link) return at->second;
+            std::map<std::string, bool> seen;
+            Follows(wired->second.link->node, made.loops, made.all, seen);
+            if (made.loops.empty()) return at->second;
+            made.source = InnermostOf(made.loops, &made.error);
+            if (made.source.empty()) return at->second = std::move(made);
+            for (const auto& id : made.all) {
+                std::set<std::string> theirs;
+                std::vector<std::string> between;
+                std::map<std::string, bool> looked;
+                const Node* node = CurrentNode(id);
+                if (node && IsLoopOfValues(*node)) {
+                    for (const auto& input : node->inputs | std::views::values)
+                        if (input.link) Follows(input.link->node, theirs, between, looked);
+                } else Follows(id, theirs, between, looked);
+                if (theirs.contains(made.source)) made.inner.push_back(id);
+            }
+            AskedOf(made.source, made.inner, made.asked);
+            if (wired->second.link->node == made.source) made.asked.insert(wired->second.link->output);
+            return at->second = std::move(made);
+        }
+
+    auto Runtime::Impl::AskedOf(const std::string& source, const std::vector<std::string>& chain, std::set<std::string, std::less<>>& asked) const -> void
+    {
+            for (const auto& id : chain) {
+                const Node* node = current ? CurrentNode(id) : nullptr;
+                if (!node) continue;
+                for (const auto& input : node->inputs | std::views::values)
+                    if (input.link && input.link->node == source) asked.insert(input.link->output);
+                if (node->type == "Collect") AskedOf(source, GatheringOf(*node).inner, asked);
+            }
+        }
+
     auto Runtime::Impl::CollectAll(const Node& node, Built& out) -> void
     {
             const auto wired = node.inputs.find("value");
             Value::List all;
+            std::vector<Output> items;              // and each as it is: a matrix, a struct, an image
             std::size_t count = 0;
+            // Only for what asks for it: the same again, for hundreds of lights every frame.
+            const bool listed = itemsAsked.contains(node.id);
+            const auto add = [&](const Output& given) {
+                const Value& value = given.value;
+                if (const auto* each = value.Items()) {
+                    if (auto numbers = NumbersOf(value, "value")) all.insert(all.end(), numbers->begin(), numbers->end());
+                    else all.insert(all.end(), each->begin(), each->end());
+                } else if (const bool* flag = value.Bool()) all.emplace_back(*flag ? 1.0 : 0.0);
+                else if (!value.IsNull() && !value.Named()) all.push_back(value);
+                if (listed) items.push_back(given);
+                ++count;
+            };
+            // Of a loop of nodes: wired from each of its turns.
+            for (std::size_t turn = 0;; ++turn) {
+                const auto each = node.inputs.find(std::format("value[{}]", turn));
+                if (each == node.inputs.end()) break;
+                if (!each->second.link) { add(Output { each->second.value, nullptr }); continue; }
+                const auto from = built.find(each->second.link->node);
+                if (from == built.end() || !from->second.status.ok) continue;
+                if (const auto output = from->second.outputs.find(each->second.link->output); output != from->second.outputs.end()) add(output->second);
+            }
             if (wired != node.inputs.end() && wired->second.link) {
-                std::set<std::string> sources;
-                std::vector<std::string> chain;
-                std::map<std::string, bool> seen;
-                Follows(wired->second.link->node, sources, chain, seen);
+                const Gathering& gathering = GatheringOf(node);
+                const std::vector<std::string>& chain = gathering.inner;
                 const auto from = built.find(wired->second.link->node);
                 Built* source = nullptr;
-                if (sources.size() == 1)
-                    if (const auto found = built.find(*sources.begin()); found != built.end() && found->second.status.ok && found->second.listed) source = &found->second;
+                if (const auto found = built.find(gathering.source); found != built.end() && found->second.status.ok && found->second.listed) source = &found->second;
                 const auto take = [&] {
                     if (from == built.end() || !from->second.status.ok) return;
                     const auto output = from->second.outputs.find(wired->second.link->output);
                     if (output == from->second.outputs.end()) return;
-                    const Value& value = output->second.value;
-                    if (const auto* items = value.Items()) all.insert(all.end(), items->begin(), items->end());
-                    else if (const bool* flag = value.Bool()) all.emplace_back(*flag ? 1.0 : 0.0);
-                    else if (!value.IsNull() && !value.Named()) all.push_back(value);
-                    ++count;
+                    add(output->second);
                 };
                 if (!source) {
                     take();
                 } else {
-                    std::set<std::string, std::less<>> asked;
-                    for (const std::string& id : chain)
-                        if (const Node* between = current ? CurrentNode(id) : nullptr)
-                            for (const auto& input : between->inputs | std::views::values)
-                                if (input.link && input.link->node == *sources.begin()) asked.insert(input.link->output);
-                    if (wired->second.link->node == *sources.begin()) asked.insert(wired->second.link->output);
                     for (std::size_t row = 0; row < source->listed->Rows(); ++row) {
-                        SetRow(*source, row, &asked);
+                        SetRow(*source, row, &gathering.asked);
                         for (const auto& id : chain) Refresh(id);
                         take();
                     }
@@ -1509,6 +1680,8 @@ namespace kgraph
             }
             out.outputs["out"].value = Value(std::move(all));
             out.outputs["count"].value = static_cast<double>(count);
+            if (listed) out.outputs["items"] = ListOf(std::move(items));
+            else out.outputs.try_emplace("items");
         }
 
     auto Runtime::Impl::Put(const BlockField& field, const Value& value, std::byte* element) -> void
@@ -1558,6 +1731,10 @@ namespace kgraph
             if (list.grouped) size += sizeof(std::uint32_t);
 
             context = { Value(static_cast<double>(list.Rows())), Value(static_cast<double>(list.entities.size())) };
+            // Another list is other elements.
+            if (list.things) context.emplace_back(static_cast<double>(list.version));
+            // As many elements another way round are other elements.
+            if (list.cells) context.insert(context.end(), { Value(static_cast<double>(list.cells->x)), Value(static_cast<double>(list.cells->y)) });
             std::set<std::string_view> between(mapped.chain.begin(), mapped.chain.end());
             const auto read = [&](const Node& of) {
                 for (const auto& [name, input] : of.inputs) {
@@ -1573,7 +1750,7 @@ namespace kgraph
             read(node);
             for (const auto& id : mapped.chain) {
                 const Node* each = current ? CurrentNode(id) : nullptr;
-                if (!each || ReadsTheWorld(each->type)) return 0;
+                if (!each || ReadsTheWorld(each->type) || each->type == "Collect") return 0;      // a Collect's is worked out of more than it is wired
                 read(*each);
             }
             return size;
@@ -1635,8 +1812,6 @@ namespace kgraph
             // More than there is room for is another buffer: it is built again, with whatever is made of it.
             if (before + rows > mapped.capacity) { out.signature.clear(); stale = true; return; }
 
-            std::vector<std::byte> bytes(mapped.bytes.size());
-            if (first) std::memcpy(bytes.data() + layout.first, first->bytes.data() + layout.first, before * layout.stride);
             // Where each field's value is: on the node, or in what another node gives — which changes where it is, a
             // row after another. And which of the entities' values anything asks for: only those are worked out.
             std::vector<std::pair<const BlockField*, const Value*>> fields, headers;
@@ -1653,8 +1828,7 @@ namespace kgraph
                     if (input.link && input.link->node == mapped.source) asked.insert(input.link->output);
             };
             asks(node);
-            for (const auto& id : mapped.chain)
-                if (const Node* between = current ? CurrentNode(id) : nullptr) asks(*between);
+            AskedOf(mapped.source, mapped.chain, asked);
             for (const auto& [name, input] : node.inputs) {
                 if (!name.starts_with("field.")) continue;
                 const BlockField* field = layout.Find(std::string_view(name).substr(6));
@@ -1672,6 +1846,11 @@ namespace kgraph
             // Rows as they were are not worked out again: each is keyed by what it is worked out of, where that can be said.
             std::vector<Value> context;
             const std::size_t keySize = source ? RowKeySize(node, mapped, *source, asked, context) : 0;
+            // A Grid's element is nothing but its number, a list's what is there in it: with all else as it was, every one of them is, and none is looked at.
+            if (source && (source->listed->cells || source->listed->things) && keySize > 0 && !first && mapped.keySize == keySize && mapped.keyedRows == rows && mapped.keyedBefore == 0
+                && context == mapped.context) return;
+            std::vector<std::byte> bytes(mapped.bytes.size());
+            if (first) std::memcpy(bytes.data() + layout.first, first->bytes.data() + layout.first, before * layout.stride);
             std::vector<std::byte> keys(keySize * rows);
             const bool reuse = keySize > 0 && mapped.keySize == keySize && mapped.keyedBefore == before && context == mapped.context
                                && mapped.bytes.size() == bytes.size();
@@ -1908,7 +2087,11 @@ namespace kgraph
                 follows(name);
             }
             if (sources.size() > 1)
-                return Fail(std::format("its fields follow more than one ForEach, '{}' and '{}': an element is one of a ForEach's", *sources.begin(), *std::next(sources.begin())));
+                return Fail(std::format("its fields follow more than one loop, '{}' and '{}': an element is one of a loop's. Of a loop in a loop, a Collect of each, a Flatten and a ForEachItem are one loop of them all",
+                                        *sources.begin(), *std::next(sources.begin())));
+            if (!sources.empty())
+                if (const auto& around = LoopsAround(*sources.begin()); layout.array && !around.empty())
+                    return Fail(std::format("its fields follow '{}', which is inside '{}': a Collect of each, a Flatten and a ForEachItem are one loop of them all", *sources.begin(), *around.begin()));
             std::size_t count = mapped->most > 0 ? mapped->most : 1;
             if (layout.array && !sources.empty()) {
                 mapped->source = *sources.begin();
@@ -2705,7 +2888,7 @@ namespace kgraph
                 });
             };
             const auto own = [&](const std::string& name) {
-                return scriptPass || tested(name) || (draws && (name.starts_with("param.") || name.starts_with("push.") || name == "with" || name == "without"))
+                return scriptPass || node.type == "ScriptFunction" || (node.type == "Collect" && name.starts_with("value[")) || tested(name) || (draws && (name.starts_with("param.") || name.starts_with("push.") || name == "with" || name == "without"))
                     || (lens && (name == "view" || name == "extent")) || (node.type == "ForEach" && (name == "select" || name == "which" || name == "entity"));
             };
             for (const auto& name : inputs | std::views::keys)
@@ -2839,7 +3022,24 @@ namespace kgraph
             if (node.type == "IndirectDraws") return BuildIndirectDraws(node, inputs, out);
             if (node.type == "ShaderBuffer") return BuildShaderBuffer(node, inputs, out);
             if (node.type == "BufferBuilder") return BuildBufferBuilder(node, inputs, out);
-            if (node.type == "Collect") { CollectAll(node, out); return {}; }
+            if (node.type == "Collect") {
+                if (const std::string& error = GatheringOf(node).error; !error.empty()) return Fail(error);
+                // A resource is made once, of the loop's first element: not one for each, which is what gathering it asks for.
+                if (const auto wired = node.inputs.find("value"); wired != node.inputs.end() && wired->second.link && GatheringOf(node).source.empty())
+                    if (const Node* made = CurrentNode(wired->second.link->node))
+                        if (const NodeType* kind = FindType(made->type); kind && (kind->builder || kind->category == "Resources") && made->type != "Reference") {
+                            std::set<std::string> loops;
+                            std::vector<std::string> chain;
+                            std::map<std::string, bool> seen;
+                            for (const auto& input : made->inputs | std::views::values)
+                                if (input.link) Follows(input.link->node, loops, chain, seen);
+                            if (!loops.empty())
+                                return Fail(std::format("'{}' is made once, not for each element of '{}', which goes through values: for one each, wire it from a Repeat `over` a list — a Collect's `items`",
+                                                        made->id, *loops.begin()));
+                        }
+                CollectAll(node, out);
+                return {};
+            }
             if (node.type == "Primitive") return BuildPrimitive(node, inputs, out);
             if (node.type == "Script") return BuildScript(node, inputs, out);
             if (node.type == "ImageFile") {

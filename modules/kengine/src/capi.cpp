@@ -929,6 +929,44 @@ void kengine_condition_unregister(KengineDocument* document, const char* name)
     Guarded([&] { Doc(document).Runtime().RemoveCondition(Text(name)); return 0; }, 0);
 }
 
+// ---- functions --------------------------------------------------------------------------------------------------------
+
+bool kengine_function_register(KengineDocument* document, const char* name, const KengineFunctionArgument* arguments, const size_t argument_count,
+                               const char* result, const KengineFunctionCallbacks* callbacks)
+{
+    return Guarded([&] {
+        if (!name || !*name) { Fail("a function needs a name"); return false; }
+        if (!callbacks || !callbacks->call) { Fail(std::format("function '{}' needs a call", name)); return false; }
+        kgraph::ScriptFunction function;
+        function.name = name;
+        function.result = Text(result);
+        if (kgraph::ScriptFunction::WidthOf(function.result) == 0) { Fail(std::format("function '{}' returns a '{}', which is no number, vector or matrix", name, function.result)); return false; }
+        for (size_t i = 0; i < argument_count; ++i) {
+            kgraph::ScriptFunction::Parameter parameter { Text(arguments[i].name), Text(arguments[i].type), {} };
+            if (parameter.name.empty()) { Fail(std::format("function '{}': its argument {} has no name", name, i)); return false; }
+            if (parameter.name == "function") { Fail(std::format("function '{}': an argument cannot be called 'function', which says which function the node calls", name)); return false; }
+            if (kgraph::ScriptFunction::WidthOf(parameter.type) == 0) { Fail(std::format("function '{}': '{}' is a '{}', which is no number, vector or matrix", name, parameter.name, parameter.type)); return false; }
+            if (arguments[i].initial && *arguments[i].initial && !Parse(arguments[i].initial, parameter.initial)) return false;
+            function.parameters.push_back(std::move(parameter));
+        }
+        function.call = [user = callbacks->user, call = callbacks->call](const std::span<const double> given, const std::span<const std::size_t> lengths, std::vector<double>& returned) -> std::string {
+            const double* list = nullptr;
+            size_t count = 0;
+            const char* why = call(user, given.data(), lengths.data(), lengths.size(), returned.data(), &list, &count);
+            if (why) return why;
+            if (list) returned.assign(list, list + count);
+            return {};
+        };
+        Doc(document).Runtime().SetScriptFunction(std::move(function));
+        return true;
+    }, false);
+}
+
+void kengine_function_unregister(KengineDocument* document, const char* name)
+{
+    Guarded([&] { Doc(document).Runtime().RemoveScriptFunction(Text(name)); return 0; }, 0);
+}
+
 
 // ---- meshes ---------------------------------------------------------------------------------------------------------
 

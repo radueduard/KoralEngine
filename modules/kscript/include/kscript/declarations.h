@@ -29,6 +29,7 @@ namespace kscript
     struct Declarations {
         std::vector<ScriptType> types;      ///< No callbacks: what the component is, not what is done with it.
         std::vector<DeclaredConditions> conditions;     ///< Its classes of conditions.
+        std::vector<DeclaredConditions> functions;      ///< Its classes of functions a ScriptFunction node calls (GraphFunctions): each [GraphFunction].
         std::vector<std::string> problems;  ///< A field of a type a script cannot keep, a starting value not understood.
     };
 

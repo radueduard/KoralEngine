@@ -1032,6 +1032,44 @@ TEST_F(DocumentTest, AWireLetGoOnANodeIsOfferedItsPorts) {
     EXPECT_TRUE(keditor::PortChoices(doc, blit, "source", false, blit).empty()) << "none onto its own node";
 }
 
+// What takes anything — a List, a Switch, a Collect — takes a vector's wire as well as an image's, and what a list gives
+// goes into either.
+TEST_F(DocumentTest, AListTakesVectorsAndImagesAlike) {
+    scene::MakeProject("lists of vectors");
+    Running editing;
+    keditor::Document& doc = editing.scene->Doc();
+    const std::string vector = doc.AddNode("Vec3", 0, 0, "vector");
+    const std::string picture = doc.AddNode("Image", 0, 200, "picture");
+    const std::string list = doc.AddNode("List", 300, 0, "list");
+    const std::string item = doc.AddNode("Item", 600, 0, "item");
+    const std::string add = doc.AddNode("Add", 900, 0, "add");
+    Frame();
+    const auto fits = [&](const std::string& from, const std::string& node, const std::string& port) {
+        const auto choices = keditor::PortChoices(doc, from, "out", true, node);
+        const auto at = std::ranges::find(choices, port, &keditor::PortChoice::port);
+        return at != choices.end() && at->fits;
+    };
+    EXPECT_TRUE(fits(vector, list, "item[0]"));
+    EXPECT_TRUE(fits(picture, list, "item[0]"));
+    EXPECT_TRUE(fits(list, item, "list"));
+    EXPECT_TRUE(fits(item, add, "a")) << "a thing of a list goes where a value does";
+
+    // Of vectors, they are typed on the node: the first, and then the next one free.
+    doc.SetInput(list, "of", "Vec3");
+    doc.SetInput(list, "item[0]", kgraph::Value(kgraph::Value::List { 1.0, 2.0, 3.0 }));
+    ASSERT_TRUE(doc.Connect(vector, "out", list, "item[1]"));
+    Frame();
+    const auto ports = doc.Runtime().PortsOf(list);
+    const auto port = std::ranges::find(ports, std::string("item[]"), &kgraph::Port::name);
+    ASSERT_NE(port, ports.end());
+    EXPECT_EQ(port->type, "vector");
+    EXPECT_EQ(port->shape.components, 3u);
+    EXPECT_FALSE(fits(picture, list, "item[2]")) << "an image is no vector";
+    const auto* status = doc.Runtime().Status(list);
+    ASSERT_NE(status, nullptr);
+    EXPECT_TRUE(status->ok) << status->error;
+}
+
 // What a node costs: a pass's own; a Function's call's and a loop's every pass inside added up; nothing for the rest.
 TEST(Cost, ACallOrALoopIsWhatItsPassesAddUpTo) {
     std::map<std::string, kgraph::Runtime::Timing, std::less<>> timings;

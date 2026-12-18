@@ -2221,6 +2221,19 @@ TEST_F(EditorTest, AFunctionIsMadeOpenedAndClosedFromTheEditor) {
     ASSERT_TRUE(Session().Save()) << Session().Status();
     EXPECT_FALSE(Doc().Opened().has_value());
 
+    // One added to its page by a name one of the function's goes by has another in the file, and what is wired stays wired.
+    ASSERT_TRUE(Session().OpenFunction(call));
+    const std::string added = Doc().AddNode("Multiply", 600, 200, {}, Doc().Opened()->pass);
+    ASSERT_TRUE(added == "times" || Doc().RenameNode(added, "times")) << added;
+    ASSERT_TRUE(Doc().Connect(call + "/times", "out", "times", "a"));
+    ASSERT_TRUE(Session().CloseFunction(true)) << Session().Status();
+    EXPECT_EQ(Doc().Runtime().ValueOf("show"), kgraph::Value(11)) << "still there, and what it was";
+    ASSERT_TRUE(Session().OpenFunction(call)) << Session().Status();
+    ASSERT_TRUE(Doc().Graph().Find(call + "/times 2"));
+    EXPECT_EQ(Doc().Graph().Find(call + "/times 2")->inputs.at("a").link->node, call + "/times");
+    Doc().RemoveNodes({ call + "/times 2" });
+    ASSERT_TRUE(Session().CloseFunction(true));
+
     // Its signature, beside its page: what every call takes and gives, each to rename, retype or move.
     ASSERT_TRUE(Session().OpenFunction(call));
     EXPECT_TRUE(Shows("TRIPLE  ·  SIGNATURE"));

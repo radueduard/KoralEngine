@@ -182,6 +182,21 @@ Write("Glow.cs", """
         public static bool Shaped(EntityMesh mesh, Glow glow, MeshLayout? needs = null) => needs is null || needs.IsSubsetOf(mesh.Layout);
     }
     """);
+Write("Shapes.cs", """
+    // Functions a ScriptFunction node of the graph calls.
+    public sealed class Shapes : GraphFunctions
+    {
+        [GraphFunction]
+        public static Mat4 Post(int index, float spacing = 2f, bool raised = true) => KMath.Translation(new Vec3(index * spacing, raised ? 1f : 0f, 0f));
+        [GraphFunction]
+        public static Vec3 Moved(Mat4 by, Vec3 point) => (by * new Vec4(point, 1f)).XYZ;
+        [GraphFunction]
+        public static float Fussy(float of) => of < 0f ? throw new System.ArgumentException("not below zero") : of * 2f;
+        [GraphFunction]
+        public static Vec3[] Row(int count, float[] heights) => System.Linq.Enumerable.Range(0, count).Select(i => new Vec3(i, i < heights.Length ? heights[i] : 0f, 0f)).ToArray();
+        public static int Unmarked(int a) => a;
+    }
+    """);
 using var host = new ScriptHost(world, scripts);
 Check(host.Load(), $"the scripts compile: {string.Join("; ", host.Errors)}");
 // The project's: the engine's package is compiled with them, so that a script reads a light as it reads its own, but
@@ -437,6 +452,43 @@ Equal(world.ValueJson("glowing", "count"), "1", "its component changed: asked ag
 world.RemoveNode("glowing");
 world.RemoveNode("everyone");
 
+// ---- a script's functions: what a ScriptFunction node calls --------------------------------------------------------
+
+Check(host.FunctionNames.Order().SequenceEqual(["Shapes.Fussy", "Shapes.Moved", "Shapes.Post", "Shapes.Row"]), $"each [GraphFunction] is one, and no other: {string.Join(", ", host.FunctionNames)}");
+world.AddNode("ScriptFunction", "post");
+world.SetInput("post", "function", "\"Shapes.Post\"");
+world.SetInput("post", "index", "3");
+world.AddNode("ScriptFunction", "moved");
+world.SetInput("moved", "function", "\"Shapes.Moved\"");
+world.SetInput("moved", "point", "[1, 1, 1]");
+world.Connect("post", "moved", "by");
+Frames(1);
+Check(world.NodeOk("moved", out why), $"a ScriptFunction of a script's function builds: {why}");
+Equal(world.ValueJson("moved", "out")!.Replace(" ", ""), "[7,2,1]", "a matrix returned, and one taken: 3 by its default 2 apart, raised as its default says");
+world.SetInput("post", "spacing", "0.5");
+Frames(1);
+Equal(world.ValueJson("moved", "out")!.Replace(" ", ""), "[2.5,2,1]", "an input set: called again");
+world.AddNode("ScriptFunction", "row");
+world.SetInput("row", "function", "\"Shapes.Row\"");
+world.SetInput("row", "count", "3");
+world.SetInput("row", "heights", "[5, 6]");
+Frames(1);
+Check(world.NodeOk("row", out why), $"a function of arrays builds: {why}");
+Equal(world.ValueJson("row", "out")!.Replace(" ", ""), "[[0,5,0],[1,6,0],[2,0,0]]", "an array taken, and one returned: a list of vectors");
+world.SetInput("row", "count", "0");
+Frames(1);
+Equal(world.ValueJson("row", "out")!.Replace(" ", ""), "[]", "none of them is a list of nothing");
+world.RemoveNode("row");
+world.AddNode("ScriptFunction", "fussy");
+world.SetInput("fussy", "function", "\"Shapes.Fussy\"");
+world.SetInput("fussy", "of", "-1");
+Frames(1);
+Check(!world.NodeOk("fussy", out why) && why.Contains("not below zero"), $"one that throws is the node's error: {why}");
+world.SetInput("fussy", "of", "4");
+Frames(1);
+Equal(world.ValueJson("fussy", "out"), "8", "and is well again when it does not");
+foreach (var id in new[] { "fussy", "moved", "post" }) world.RemoveNode(id);
+
 // ---- edited while it runs: the code is new, the data is the entity's -------------------------------------------
 
 Write("Spin.cs", """
@@ -596,6 +648,20 @@ Equal(world.FieldJson(wheel, "Spin", "Laps"), laps, "with the host gone nothing 
     try { world.Meshes.Create("wrong", 3, [MeshAttribute.Floats("WIND", 1, [0f])]); Check(false, "a mesh without POSITION is refused"); }
     catch (EngineException e) { Check(e.Message.Contains("WIND") || e.Message.Contains("POSITION"), $"and says why: {e.Message}"); }
     Frames(2);
+}
+
+// ---- an interface over the game -----------------------------------------------------------------------------------
+
+{
+    var shown = world.SetContent(Koral.UI.Widgets.Align(Koral.UI.Alignment.BottomRight, Koral.UI.Widgets.Container(new Koral.UI.ContainerOptions().SetSize(8, 8).SetColor(Koral.UI.Color.White))));
+    Frames(2);
+    Check(!shown.WantsPointer, "shown, with the pointer nowhere near it");
+    shown.SetContent(Koral.UI.Widgets.Text("Another"));
+    Frames(1);
+    shown.Dispose();
+    shown.Dispose();
+    Frames(1);
+    Check(!shown.WantsPointer, "and gone, taken away twice");
 }
 
 Console.WriteLine(failures == 0 ? "Koral.Engine: all checks passed" : $"Koral.Engine: {failures} checks FAILED");

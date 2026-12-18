@@ -663,6 +663,8 @@ namespace keditor
         {
             // A loop's instances fill a buffer of each instance's: a Draw's (a TraceRays', a Dispatch's) buffer, and nothing else.
             if (from == "r:Instances" || to == "r:Instances") return from == "r:Instances" && (to == "r:Buffer" || to == "r:Resource");
+            // What holds or hands on whatever it is given — a list, a Switch, a Collect — takes a value as well as a resource, and gives either.
+            if (from == "r:Anything" || to == "r:Anything") return true;
             if (from.substr(0, 2) != to.substr(0, 2)) return false;
             // A Bundle goes where a Bundle is taken — or a function's edge, which takes any value — and nothing else takes one.
             if ((from == "v:bundle") != (to == "v:bundle")) return from == "v:value" || to == "v:value";
@@ -2411,7 +2413,7 @@ namespace keditor
                 if (value && wire.fromOutput && (type.category == "Values" || type.category == "Flow")) return true;
                 for (const auto& port : wire.fromOutput ? type.inputs : type.outputs) {
                     const std::string kind = WireType(port);
-                    if (value ? kind == wire.type : wire.fromOutput ? WireFits(wire.type, kind) : WireFits(kind, wire.type)) return true;
+                    if (value ? kind == wire.type || kind == "r:Anything" : wire.fromOutput ? WireFits(wire.type, kind) : WireFits(kind, wire.type)) return true;
                 }
                 return false;
             }
@@ -3322,11 +3324,11 @@ namespace keditor
                 // with what is worked out once an element of it.
                 std::map<std::string, std::vector<std::string>> loops, eaches;
                 const std::function<std::string(const kgraph::Node&, int)> loopOf = [&](const kgraph::Node& node, const int depth) -> std::string {
-                    if (node.type == "Repeat") return node.id;
+                    if (kgraph::IsRepeat(node.type)) return node.id;
                     if (depth > 24) return {};
                     for (const auto& input : node.inputs | std::views::values)
                         if (input.link)
-                            if (const kgraph::Node* from = graph.Find(input.link->node); from && (from->type == "Repeat" || !runtime.TurnsOf(from->id).empty()))
+                            if (const kgraph::Node* from = graph.Find(input.link->node); from && (kgraph::IsRepeat(from->type) || !runtime.TurnsOf(from->id).empty()))
                                 if (std::string found = loopOf(*from, depth + 1); !found.empty()) return found;
                     return {};
                 };
@@ -3343,8 +3345,9 @@ namespace keditor
                     if (turns > 0) {
                         card.title += std::format("   x{}", turns);
                         if (const std::string loop = loopOf(node, 0); !loop.empty()) loops[loop].push_back(node.id);
-                    } else if (node.type == "Repeat") {
-                        if (const auto count = node.inputs.find("count"); count != node.inputs.end() && count->second.value.Number()) card.title += std::format("   {} turns", static_cast<int>(*count->second.value.Number()));
+                    } else if (kgraph::IsRepeat(node.type)) {
+                        if (const auto over = node.inputs.find("over"); node.type == "Repeat" && over != node.inputs.end() && over->second.link) card.title += "   over a list";
+                        else if (const auto count = node.inputs.find("count"); count != node.inputs.end() && count->second.value.Number()) card.title += std::format("   {} turns", static_cast<int>(*count->second.value.Number()));
                         loops[node.id];
                     }
                     if (const std::string each = runtime.EachOf(node.id); !each.empty()) {
@@ -3570,6 +3573,15 @@ namespace keditor
                 // (A ForEach that is itself once a turn is of the loop as a whole: its frame is inside the loop's.)
                 for (auto& [each, members] : eaches)
                     if (!ofTurns.contains(each)) std::erase_if(members, [&](const std::string& id) { return ofTurns.contains(id); });
+                // A loop of values in another loop: that one's node holds it and all of its own.
+                for (const auto& [each, members] : std::map(eaches)) {
+                    std::string around = runtime.LoopAround(each);
+                    for (int hops = 0; hops < 16 && !around.empty(); ++hops, around = runtime.LoopAround(around)) {
+                        auto& holds = eaches[around];
+                        holds.push_back(each);
+                        for (const auto& id : members) if (!std::ranges::contains(holds, id)) holds.push_back(id);
+                    }
+                }
                 // What a Filter keeps some of — an Entities node, another Filter — is in its node too, when it is that
                 // Filter's alone: one that feeds several stands by itself.
                 std::map<std::string, std::vector<std::string>> fedTo;
@@ -3598,7 +3610,7 @@ namespace keditor
                         const auto it = node->inputs.find(input);
                         return it == node->inputs.end() ? nullptr : &it->second.value;
                     };
-                    std::string what = "entity";
+                    std::string what = node && node->type == "ForEachItem" ? "thing of a list" : node && node->type == "Grid" ? "cell" : "entity";
                     if (const kgraph::Value* name = read("component"); name && name->String() && !name->String()->empty()) what = *name->String();
                     else if (const kgraph::Value* with = read("with"); with && with->Items() && !with->Items()->empty()) {
                         what = "entity with";
@@ -4402,6 +4414,12 @@ namespace keditor
                     names.insert(names.end(), unticked.begin(), unticked.end());
                     return Ticks(std::move(names), ticked, set);
                 }
+                if (port.editor == "scriptFunction") {
+                    // The project's scripts' functions: what this node can call.
+                    std::vector<std::string> names;
+                    for (const auto& function : Doc().Runtime().ScriptFunctions()) names.push_back(function.name);
+                    return Choice(std::move(names), value, set, "a [GraphFunction]");
+                }
                 if (port.editor == "passScript") {
                     // The project's scripts that say what a pass does: what this node can run.
                     std::vector<std::string> names;
@@ -4825,7 +4843,7 @@ namespace keditor
                     } else if (shown.given && input->second.link) {
                         editor = kgui::Line(std::format("from {}{}", input->second.link->node, input->second.link->output == "out" ? "" : "." + input->second.link->output));
                     } else if (port.kind == kgraph::PortKind::eResource) {
-                        const std::string wanted = port.type == "Resource" || port.type == "value" ? std::string("wire one in") : std::format("wire one in: {}", port.type);
+                        const std::string wanted = port.type == "Resource" || port.type == "Anything" || port.type == "value" ? std::string("wire one in") : std::format("wire one in: {}", port.type);
                         // What it can be wired from, chosen here as well as drawn on the graph: the nodes that give
                         // what it takes, of this page or made before it — one of another pass is brought in.
                         if (const auto from = _session->WireChoices(id, name); !from.empty()) {

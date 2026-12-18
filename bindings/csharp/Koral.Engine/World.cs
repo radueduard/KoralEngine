@@ -28,6 +28,16 @@ public sealed unsafe class World
         Handle = Native.kengine_document_world(document);
     }
 
+    /// <summary>
+    /// Shows <paramref name="content"/> — a widget of Koral.UI's — over the game, wherever it is seen, until what it gives is
+    /// disposed. In <paramref name="theme"/> (dark, when not said), <paramref name="scale"/> times as big as it is written.
+    /// </summary>
+    public GameInterface SetContent(Koral.UI.Widget content, Koral.UI.Theme? theme = null, float scale = 1f) => new(this, content, theme, scale);
+    /// <summary>What is shown over the game now, by <see cref="SetContent"/>.</summary>
+    internal readonly List<GameInterface> Shown = [];
+    /// <summary>Takes away everything shown: the scripts that showed it are going, and the code of its widgets with them.</summary>
+    internal void CloseInterfaces() { foreach (var shown in Shown.ToArray()) shown.Dispose(); }
+
     /// <summary>The engine's side of <paramref name="scene"/>: one of its scenes, "Play" or "Editor". Null for any other.</summary>
     public static World? Of(Scene scene)
     {

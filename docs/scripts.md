@@ -509,7 +509,31 @@ class Hud : Setup(), PerFrame {
 Scripts are compiled with Compose's compiler plugin, so a script's `@Composable` functions are its own; the Gradle
 build the editor writes for a code editor applies it too. From C, `kengine_interface_show(document, ui, compose, user)`
 shows a koral-ui `KuiUi*` (a `kui::Ui`), `compose(user)` called first each frame, and `kengine_interface_hide` takes it
-away before it goes. C# has none yet.
+away before it goes.
+
+In C#, `World.SetContent(widget)` shows one of koral-ui's widgets (`Koral.UI`), which says itself when it is to be built
+again (`SetState`):
+
+```csharp
+using Koral.UI;
+using static Koral.UI.Widgets;
+
+public sealed class Hud : Setup, PerFrame
+{
+    private GameInterface? _shown;
+    private readonly Health _health = new();
+    public void Update(float delta) => _shown ??= World.SetContent(Align(Alignment.TopLeft, _health));
+    protected override void OnDestroyed() => _shown?.Dispose();
+
+    private sealed class Health : StatefulWidget
+    {
+        private int _taps;
+        public override Widget Build() => Button($"Pressed {_taps}", () => SetState(() => ++_taps));
+    }
+}
+```
+
+Shown from `Update`, as above, it is shown again when the scripts are loaded again, which takes away what they showed.
 
 `koral-play --frames N --screenshot <file.ppm>` writes the window as it was shown last, interface and all.
 
@@ -733,6 +757,42 @@ engine, so a Kotlin input starts at zero, empty or false until the node says. A 
 keeps nothing. The engine has one of its own, `HasAttributes` (a Mesh with every attribute its `required` has). Its
 arguments come to it through the C API, `kengine_condition_register`: its components as JSON of their fields, a mesh as
 its layout.
+
+## Functions for the graph
+
+A class that derives from `GraphFunctions` holds functions a graph's **ScriptFunction** node calls: each named in the
+node's `function` as `<Class>.<function>`, picked there from a list, and offered by name among the nodes to add. One is a
+public static function marked `[GraphFunction]` (`@GraphFunction`, in a `companion object` or an `object`, with
+`@JvmStatic`). Its arguments are the node's inputs, by name, and what it returns is the node's `out`. Each is a number
+(`float`, `double`, `int`, and C#'s `uint`), a `bool`, a `Vec2`, `Vec3` or `Vec4`, or a `Mat4` — or an array of them
+(`Mat4[]`; in Kotlin `Array<Mat4>`, `FloatArray`), which is a list in the graph ([Lists](kgraph.md#lists)): a function can
+take every light's place at once, or return a light's six cameras.
+
+```csharp
+public sealed class Field : GraphFunctions
+{
+    [GraphFunction]
+    public static Mat4 BladeMatrix(int x, int z, int index, float spacing = 0.07f)
+    {
+        var random = new Koral.Random((ulong)index);        // the same index, the same blade
+        var turn = Quat.AngleAxis(random.NextFloat(0f, MathF.Tau), new Vec3(0f, 1f, 0f));
+        return KMath.Compose(new Vec3(x, 0f, z) * spacing, turn, new Vec3(1f, random.NextFloat(0.6f, 1.2f), 1f));
+    }
+}
+```
+
+```kotlin
+object Field : GraphFunctions() {
+    @GraphFunction @JvmStatic
+    fun bladeMatrix(x: Int, z: Int, index: Int, spacing: Float): Mat4 = translation(Vec3(x * spacing, 0f, z * spacing))
+}
+```
+
+Wired from a loop — a Grid, a ForEach — it is called once an element ([A grid's elements](kgraph.md#a-grids-elements)).
+It is to read nothing but its arguments: it is called again only when one of them changes, or the script is edited. A
+C# argument's default is what the input starts as; Kotlin's is not seen by the engine, so a Kotlin argument starts at
+zero, false or the identity. One that throws is said in the log once, and on the node when it is the first element's. From C:
+`kengine_function_register`, its arguments and its result as numbers one after another, with how many each argument is.
 
 ## Running a project with scripts
 

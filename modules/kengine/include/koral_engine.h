@@ -487,6 +487,37 @@ KENGINE_API bool kengine_condition_register(KengineDocument* document, const cha
 /** Forgets a condition: its code is about to go. A node that names it says there is none. */
 KENGINE_API void kengine_condition_unregister(KengineDocument* document, const char* name);
 
+/* ---- functions: what a ScriptFunction node calls ---------------------------------------------------------------- */
+
+/** One argument of a function: an input on the node, by its name. */
+typedef struct KengineFunctionArgument {
+    const char* name;
+    const char* type;           /* "Float", "Double", "Int", "UInt", "Bool", "Vec2", "Vec3", "Vec4" (and IVec, UVec), "Mat4"; a list of one, "Mat4[]" */
+    const char* initial;        /* JSON: what it is when the node is given nothing; null for zero, and a Mat4's identity */
+} KengineFunctionArgument;
+
+typedef struct KengineFunctionCallbacks {
+    void* user;
+    /* Calls it: its arguments' numbers one after another in their order — 1 for a Float, true or false as 1 or 0, 3 for a
+     * Vec3, 16 for a Mat4, a column after another; of a list, each of its things' — with how many numbers each argument is,
+     * in `lengths`, and where the numbers of what it returns go: `result`, as many as that is. One that returns a list
+     * sets `list` and `list_count` instead, to numbers of its own, which are read before it is called again. Null when it
+     * did; else why not, read as soon. It is to read nothing else: it is called again only when they change. Called once
+     * an element of a loop, so many times a frame at most. */
+    const char* (*call)(void* user, const double* arguments, const size_t* lengths, size_t argument_count, double* result,
+                        const double** list, size_t* list_count);
+} KengineFunctionCallbacks;
+
+/**
+ * Makes a function a ScriptFunction node's `function` can name, as @p name — `<Class>.<function>` for a script's
+ * GraphFunctions class — of @p arguments, returning a @p result (a type as an argument's); or puts it in the place of the
+ * one so named. False, with kengine_last_error saying why, when it cannot be.
+ */
+KENGINE_API bool kengine_function_register(KengineDocument* document, const char* name, const KengineFunctionArgument* arguments, size_t argument_count,
+                                           const char* result, const KengineFunctionCallbacks* callbacks);
+/** Forgets a function: its code is about to go. A node that names it gives nothing until there is one again. */
+KENGINE_API void kengine_function_unregister(KengineDocument* document, const char* name);
+
 #ifdef __cplusplus
 }
 #endif

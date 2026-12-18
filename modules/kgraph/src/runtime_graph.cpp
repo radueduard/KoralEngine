@@ -15,7 +15,31 @@ namespace kgraph
             }
 
             current = &graph;
+            gatherings.clear();
+            loopsAround.clear();
             ReadFromReferences(graph);
+            itemsAsked.clear();
+            // A loop through a list is not in what runs: what it is wired from is what its turns are counted by.
+            for (const auto& wired : wiredCounts | std::views::values)
+                for (const Link& link : wired.from)
+                    if (link.output == "items") {
+                        itemsAsked.insert(link.node);
+                        if (const Node* from = graph.Find(link.node); from && from->type == "Reference") referencesRead[link.node].insert("items");
+                    }
+            for (const Node& node : graph.nodes) {
+                for (const auto& input : node.inputs | std::views::values)
+                    if (input.link && input.link->output == "items") itemsAsked.insert(input.link->node);
+                // Through a Reference, as well: of what it stands for.
+                if (node.type == "Reference" && referencesRead.contains(node.id) && referencesRead.find(node.id)->second.contains("items"))
+                    if (const auto target = node.inputs.find("node"); target != node.inputs.end() && target->second.value.String()) itemsAsked.insert(*target->second.value.String());
+            }
+            // And of one whose numbers nothing is wired from: the last of a graph being made, looked at to see what it has.
+            std::set<std::string, std::less<>> numbersAsked;
+            for (const Node& node : graph.nodes)
+                for (const auto& input : node.inputs | std::views::values)
+                    if (input.link && input.link->output == "out") numbersAsked.insert(input.link->node);
+            for (const Node& node : graph.nodes)
+                if (node.type == "Collect" && !numbersAsked.contains(node.id)) itemsAsked.insert(node.id);
             restsBefore.clear();
             unreadBefore.clear();
             currentById.clear();
@@ -90,6 +114,7 @@ namespace kgraph
                         if (output == source->second.outputs.end()) { blocked = std::format("'{}' has no output '{}'", input.link->node, input.link->output); break; }
                         resolved.value = output->second.value;
                         resolved.resource = output->second.resource;
+                        resolved.items = output->second.items;
                         signature += std::format("|{}=@{}.{}#{}", name, input.link->node, input.link->output, source->second.stamp);
                     } else {
                         resolved.value = input.value;
@@ -119,6 +144,12 @@ namespace kgraph
                 if (node->type == "ScriptPass")
                     if (const auto it = node->inputs.find("script"); it != node->inputs.end() && it->second.value.String())
                         if (const PassScripted* script = PassScriptNamed(*it->second.value.String())) signature += std::format("|script#{}", script->generation);
+                // A Collect nobody wired its list from keeps none: one that now has is gathered again.
+                if (itemsAsked.contains(node->id)) signature += "|listed";
+                // And a ScriptFunction, of its function.
+                if (node->type == "ScriptFunction")
+                    if (const auto it = node->inputs.find("function"); it != node->inputs.end() && it->second.value.String())
+                        if (const FunctionScripted* script = ScriptFunctionNamed(*it->second.value.String())) signature += std::format("|script#{}", script->generation);
                 // A ForEach gives what its components hold: made again when one of them is another shape — a pipeline's, reshaped just now.
                 if (IsEach(node->type) && world) {
                     const auto shape = [&](const std::string& name) {
@@ -172,6 +203,7 @@ namespace kgraph
                     fresh.status.note = "batched, and its shader has no [entity(\"PER_INSTANCE\")] buffer: every element is drawn with the same push constants";
                 fresh.signature = std::move(signature);
                 if (IsMadeResource(node->type)) fresh.madeWith = WiredValues(*node);
+                if (node->type == "Switch" || node->type == "Item") fresh.madeWith = WiredIndex(*node);
                 fresh.stamp = ++counter;
                 if (!fresh.migration) fresh.migration = std::move(out.migration);
                 // What it made before is not what it makes now: an entity holding the old one is led to the new.
@@ -221,6 +253,8 @@ namespace kgraph
                 // A buffer or an image is made once, of what it is given then: one given what follows the world — a count
                 // of entities — is watched, and made again when that changes.
                 if (!follows && given && IsMadeResource(node->type)) sized.push_back(node->id);
+                // And what chooses one of several by a number that does: of resources, its choice is made as it is built.
+                if (follows && (node->type == "Switch" || node->type == "Item")) sized.push_back(node->id);
                 if (!follows) continue;
                 following.insert(node->id);
                 live.push_back(node->id);
@@ -1142,6 +1176,7 @@ namespace kgraph
                     resolved.linked = true;
                     resolved.value = output->second.value;
                     resolved.resource = output->second.resource;
+                    resolved.items = output->second.items;
                 } else {
                     resolved.value = input.value;
                 }
@@ -1162,8 +1197,25 @@ namespace kgraph
                 const Node* node = current ? CurrentNode(id) : nullptr;
                 const auto found = built.find(id);
                 if (!node || found == built.end() || !found->second.status.ok) continue;
+                if (node->type == "Switch" || node->type == "Item") {
+                    // Of values, it is worked out as they change. Of resources, another chosen is another for all it is wired to.
+                    const auto out = found->second.outputs.find("out");
+                    if (out == found->second.outputs.end() || (!out->second.resource && out->second.items.empty())) continue;
+                    if (WiredIndex(*node) != found->second.madeWith) { found->second.signature.clear(); stale = true; }
+                    continue;
+                }
                 if (WiredValues(*node) != found->second.madeWith) { found->second.signature.clear(); stale = true; }
             }
+        }
+
+    auto Runtime::Impl::WiredIndex(const Node& node) const -> std::string
+    {
+            const auto index = node.inputs.find("index");
+            if (index == node.inputs.end() || !index->second.link) return {};
+            const auto source = built.find(index->second.link->node);
+            if (source == built.end()) return {};
+            const auto output = source->second.outputs.find(index->second.link->output);
+            return output == source->second.outputs.end() ? std::string() : output->second.value.ToJson();
         }
 
     auto Runtime::Impl::IsMadeResource(const std::string_view type) const -> bool
@@ -1234,6 +1286,32 @@ namespace kgraph
                 }
                 return;
             }
+            if (node->type == "Item") {
+                // Read where it is: gathered, the whole of the list would be copied for one thing of it.
+                const auto list = node->inputs.find("list");
+                if (list == node->inputs.end() || !list->second.link) return;
+                const auto source = built.find(list->second.link->node);
+                if (source == built.end() || !source->second.status.ok) return;
+                const auto of = source->second.outputs.find(list->second.link->output);
+                const auto* values = of == source->second.outputs.end() ? nullptr : of->second.value.Items();
+                if (!values) return;        // of resources: which it is was settled as it was built
+                double index = static_cast<double>(values->size()) - 1.0;
+                if (const auto which = node->inputs.find("index"); which != node->inputs.end()) {
+                    const Value* said = &which->second.value;
+                    if (which->second.link) {
+                        const auto from = built.find(which->second.link->node);
+                        if (from == built.end()) return;
+                        const auto output = from->second.outputs.find(which->second.link->output);
+                        if (output == from->second.outputs.end()) return;
+                        said = &output->second.value;
+                    }
+                    if (const double* number = said->Number()) index = *number;
+                    else if (!said->IsNull()) return;
+                }
+                if (index < 0 || index >= static_cast<double>(values->size())) return;
+                if (Value& kept = out.outputs["out"].value; !(kept == (*values)[static_cast<std::size_t>(index)])) kept = (*values)[static_cast<std::size_t>(index)];
+                return;
+            }
             auto inputs = Gather(*node);
             if (!inputs || !InParts(*node, *inputs)) return;
             if (ReadsTheWorld(node->type)) {
@@ -1269,7 +1347,7 @@ namespace kgraph
                 Built fresh;
                 if (!BuildValue(*node, *inputs, fresh)) return;
                 for (auto& [name, output] : fresh.outputs)
-                    if (!output.resource) out.outputs[name].value = std::move(output.value);
+                    if (!output.resource) { out.outputs[name].value = std::move(output.value); out.outputs[name].items = std::move(output.items); }
             }
         }
 

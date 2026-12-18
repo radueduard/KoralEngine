@@ -291,3 +291,246 @@ TEST_F(BuilderTest, WhatIsReadBackIsWrittenIntoTheEntitiesItIsOf) {
     runtime.Set(graph);
     EXPECT_NE(runtime.Status("back")->error.find("within its stride"), std::string::npos) << runtime.Status("back")->error;
 }
+
+namespace {
+    /** A function of an element's x and z: a matrix that puts it `spacing` apart from the next, as big as `size`, the grid's middle at the origin. */
+    std::shared_ptr<kgraph::Graph> PlacedOnAGrid()
+    {
+        auto placed = std::make_shared<kgraph::Graph>();
+        for (const char* name : { "x", "z", "spacing", "size" }) placed->Add(name, "FunctionInput").Set("name", name).Set("kind", "eValue");
+        placed->Add("at", "Vec3").Wire("x", "x").Set("y", 0).Wire("z", "z");
+        placed->Add("from the middle", "MultiplyAdd").Wire("a", "at").Wire("b", "spacing").Set("c", Value::List { -0.75, 0, -0.75 });
+        placed->Add("matrix", "MatrixCompose").Wire("position", "from the middle").Wire("scale", "size");
+        placed->Add("model", "FunctionOutput").Set("name", "model").Wire("value", "matrix");
+        return placed;
+    }
+}
+
+// A Grid's indices, each given to a function that works out its matrix, the matrices gathered into a buffer, and a mesh
+// drawn as many times as there are of them — with no entity but the one whose mesh it is.
+TEST_F(BuilderTest, AGridsElementsAreAMatrixEachThatAFunctionWorksOut) {
+    auto& runtime = *scene->runtime;
+    const kecs::Entity one = scene->world.Create();
+    scene->world.Add<kgraph::Mesh>(one, { runtime.ResourceOf("$cube") });
+    // How many along x is an entity's to say: changed as the graph runs.
+    support::Give(scene->world, one, "PointLight", { { "range", { 4.f } } });
+
+    kgraph::Graph graph;
+    graph.functions = { { "placed", PlacedOnAGrid() } };
+    graph.Add("blade", "Entity").Set("component", "PointLight").Set("with", Value::List { "Mesh" });
+    graph.Add("cells", "Grid").Wire("countX", "blade", "field.range").Set("countZ", 4);
+    graph.Add("place", "Function").Set("function", "placed").Wire("x", "cells", "x").Wire("z", "cells", "z").Set("spacing", 0.5).Set("size", 0.2);
+    graph.Add("chance", "RandomUniform").Wire("seed", "cells", "index");
+    graph.Add("matrices", "BufferBuilder").Set("layout", Value::List { Field("model", "eMat4") }).Wire("field.model", "place", "model");
+    graph.Add("chances", "BufferBuilder").Set("layout", Value::List { Field("chance", "eFloat") }).Wire("field.chance", "chance");
+    graph.Add("canvas", "Image").Set("format", "eRGBA8_UNORM").Set("extent", Value::List { support::Size, support::Size })
+        .Set("usage", Value::List { "eColorAttachment", "eTransferSrc" });
+    graph.Add("view", "ImageView").Wire("image", "canvas");
+    graph.Add("target", "Framebuffer").Set("color[0].name", "color").Wire("color[0].view", "view");
+    graph.Add("pipeline", "GraphicsPipeline").Set("vertex.module", "gridded").Set("vertex.entry", "vertexMain")
+        .Set("fragment.module", "gridded").Set("fragment.entry", "fragmentMain").Wire("framebuffer", "target");
+    graph.Add("draw", "Draw").Wire("pipeline", "pipeline").Wire("mesh", "blade", "Mesh.mesh").Wire("param.matrices", "matrices").Wire("instances", "matrices", "count");
+    graph.Add("screen", "Screen");
+    graph.Add("show", "Blit").Wire("source", "canvas").Wire("destination", "screen");
+    runtime.Set(graph);
+    Ok();
+    Frame();
+    Frame();
+    Ok();
+    EXPECT_EQ(runtime.ValueOf("cells", "count"), Value(16));
+    EXPECT_EQ(runtime.ValueOf("matrices", "count"), Value(16)) << "an element of the buffer for each of the grid's";
+    EXPECT_EQ(runtime.EachOf("place/matrix"), "cells") << "what is worked out once an element of it is in its loop";
+    const auto matrices = Floats("matrices");
+    ASSERT_GE(matrices.size(), 16u * 16u);
+    for (int i = 0; i < 16; ++i) {
+        EXPECT_NEAR(matrices[static_cast<std::size_t>(i) * 16 + 12], -0.75f + 0.5f * static_cast<float>(i % 4), 1e-5) << i << ": x goes first";
+        EXPECT_NEAR(matrices[static_cast<std::size_t>(i) * 16 + 14], -0.75f + 0.5f * static_cast<float>(i / 4), 1e-5) << i;
+        EXPECT_NEAR(matrices[static_cast<std::size_t>(i) * 16], 0.2f, 1e-5);
+    }
+    auto chances = Floats("chances");
+    chances.resize(16);
+    std::ranges::sort(chances);
+    EXPECT_EQ(std::ranges::unique(chances).size(), 0u) << "each its own, by its index as the seed";
+
+    // Drawn: at each cell's middle, and not between them.
+    const auto green = [&](const int x, const int y) { return scene->Pixel(static_cast<kor::u32>(x), static_cast<kor::u32>(y)).y > 200; };
+    for (int x = 0; x < 4; ++x)
+        for (int z = 0; z < 4; ++z) EXPECT_TRUE(green(4 + 8 * x, 4 + 8 * z)) << x << ", " << z;
+    EXPECT_FALSE(green(8, 8));
+    EXPECT_FALSE(green(16, 4));
+
+    // Fewer, as the graph runs: the same room, another number of them, the other way round.
+    support::Give(scene->world, one, "PointLight", { { "range", { 2.f } } });
+    for (int i = 0; i < 4; ++i) Frame();
+    Ok();
+    EXPECT_EQ(runtime.ValueOf("matrices", "count"), Value(8));
+    EXPECT_NEAR(Floats("matrices")[2 * 16 + 14], -0.25f, 1e-5) << "the third is the second row's first";
+    EXPECT_TRUE(green(4, 28));
+    EXPECT_FALSE(green(20, 4)) << "there is no third along x now";
+
+    // A spacing changed is every matrix worked out again; a frame in which nothing does leaves them.
+    graph.Find("place")->Set("spacing", 0.25);
+    runtime.Set(graph);
+    Ok();
+    Frame();
+    Frame();
+    EXPECT_NEAR(Floats("matrices")[16 + 12], -0.5f, 1e-5);
+
+    // What is no number of elements is said on the node.
+    for (const double wrong : { -1.0, 2.5, 5e6 }) {
+        graph.Find("cells")->Set("countZ", wrong);
+        runtime.Set(graph);
+        ASSERT_NE(runtime.Status("cells"), nullptr);
+        EXPECT_FALSE(runtime.Status("cells")->ok) << wrong;
+        EXPECT_NE(runtime.Status("cells")->error.find("countZ"), std::string::npos) << runtime.Status("cells")->error;
+    }
+    // None of them is nothing drawn, and nothing wrong.
+    graph.Find("cells")->Set("countZ", 0);
+    runtime.Set(graph);
+    Ok();
+    Frame();
+    Frame();
+    EXPECT_FALSE(green(4, 4));
+}
+
+// A Grid goes one, two or three ways: a count not given, but for x's, is 1. As many elements another way round are others.
+// A function of a script's is called once an element of the loop it is wired from, and again only when what it is given
+// changes; before there is one it gives nothing, and what is wired from it is made when there is.
+TEST_F(BuilderTest, AScriptsFunctionIsCalledForEachElement) {
+    auto& runtime = *scene->runtime;
+    kgraph::Graph graph;
+    graph.Add("cells", "Grid").Set("countX", 4).Set("countZ", 2);
+    graph.Add("place", "ScriptFunction").Set("function", "Field.Place").Wire("index", "cells", "index").Wire("z", "cells", "z");
+    graph.Add("matrices", "BufferBuilder").Set("layout", Value::List { Field("model", "eMat4") }).Wire("field.model", "place");
+    runtime.Set(graph);
+    Ok();
+    Frame();
+    ASSERT_NE(runtime.Status("place"), nullptr);
+    EXPECT_NE(runtime.Status("place")->note.find("Field.Place"), std::string::npos) << "nothing runs it yet: " << runtime.Status("place")->note;
+
+    int calls = 0;
+    kgraph::ScriptFunction place;
+    place.name = "Field.Place";
+    place.parameters = { { "index", "Int", {} }, { "z", "Float", {} }, { "spacing", "Float", Value(0.5) } };
+    place.result = "Mat4";
+    place.call = [&](const std::span<const double> given, std::span<const std::size_t>, std::vector<double>& out) -> std::string {
+        ++calls;
+        if (given.size() != 3 || out.size() != 16) return "given what it does not take";
+        for (std::size_t i = 0; i < 16; ++i) out[i] = i % 5 == 0 ? 1.0 : 0.0;
+        out[12] = given[0] * given[2];
+        out[14] = given[1];
+        return {};
+    };
+    runtime.SetScriptFunction(place);
+    Frame();
+    Frame();
+    Ok();
+    EXPECT_EQ(runtime.EachOf("place"), "cells");
+    auto matrices = Floats("matrices");
+    ASSERT_GE(matrices.size(), 8u * 16u);
+    for (std::size_t i = 0; i < 8; ++i) {
+        EXPECT_FLOAT_EQ(matrices[i * 16 + 12], 0.5f * static_cast<float>(i)) << "by its argument's default";
+        EXPECT_FLOAT_EQ(matrices[i * 16 + 14], static_cast<float>(i / 4));
+    }
+    const auto ports = runtime.PortsOf("place");
+    EXPECT_TRUE(std::ranges::contains(ports, std::string("spacing"), &kgraph::Port::name)) << "its arguments are inputs on the node";
+    const int once = calls;
+    for (int i = 0; i < 5; ++i) Frame();
+    EXPECT_LE(calls - once, 5 * 2) << "what it was given is as it was: not called for every element again";
+
+    graph.Find("place")->Set("spacing", 2.0);
+    runtime.Set(graph);
+    Frame();
+    matrices = Floats("matrices");
+    EXPECT_FLOAT_EQ(matrices[3 * 16 + 12], 6.f);
+
+    // Edited while it runs: called anew.
+    place.call = [](const std::span<const double>, std::span<const std::size_t>, std::vector<double>& out) -> std::string { std::ranges::fill(out, 7.0); return {}; };
+    runtime.SetScriptFunction(place);
+    Frame();
+    Frame();
+    EXPECT_FLOAT_EQ(Floats("matrices")[0], 7.f);
+
+    graph.Find("place")->Set("nothing", 2.0);
+    runtime.Set(graph);
+    EXPECT_FALSE(runtime.Status("place")->ok) << "an argument it has not is said";
+}
+
+TEST_F(BuilderTest, AGridIsOfOneTwoOrThreeDimensions) {
+    auto& runtime = *scene->runtime;
+    kgraph::Graph graph;
+    graph.Add("cells", "Grid").Set("countX", 24);
+    graph.Add("at", "Vec4").Wire("x", "cells", "x").Wire("y", "cells", "y").Wire("z", "cells", "z").Wire("w", "cells", "index");
+    graph.Add("places", "BufferBuilder").Set("layout", Value::List { Field("at", "eVec4") }).Wire("field.at", "at");
+    const auto check = [&](const int x, const int y, const int z) {
+        runtime.Set(graph);
+        Ok();
+        Frame();
+        Frame();
+        EXPECT_EQ(runtime.ValueOf("places", "count"), Value(x * y * z));
+        const auto places = Floats("places");
+        ASSERT_GE(places.size(), static_cast<std::size_t>(x * y * z) * 4);
+        for (int i = 0; i < x * y * z; ++i) {
+            const float* at = &places[static_cast<std::size_t>(i) * 4];
+            EXPECT_EQ((std::array { at[0], at[1], at[2], at[3] }),
+                      (std::array { static_cast<float>(i % x), static_cast<float>(i / x % y), static_cast<float>(i / (x * y)), static_cast<float>(i) })) << i;
+        }
+    };
+    check(24, 1, 1);
+    graph.Find("cells")->inputs.clear();
+    check(10, 1, 1);    // as it is put in a graph
+    graph.Find("cells")->Set("countX", 6).Set("countY", 4);
+    check(6, 4, 1);
+    graph.Find("cells")->Set("countX", 2).Set("countZ", 3);
+    check(2, 4, 3);
+    graph.Find("cells")->Set("countY", 3).Set("countZ", 4);
+    check(2, 3, 4);
+
+    // Each count is one there may be, and all of them together are too many.
+    graph.Find("cells")->Set("countX", 200).Set("countY", 200).Set("countZ", 200);
+    runtime.Set(graph);
+    ASSERT_NE(runtime.Status("cells"), nullptr);
+    EXPECT_NE(runtime.Status("cells")->error.find("200 by 200 by 200"), std::string::npos) << runtime.Status("cells")->error;
+}
+
+// One entity's mesh, by its name, is drawn though the entity is made after the graph is — as a scene's are, read after it,
+// and a generator's mesh later still — and another given it is drawn in its place.
+TEST_F(BuilderTest, AnEntitysMeshIsDrawnThoughItComesAfterTheGraph) {
+    auto& runtime = *scene->runtime;
+    kgraph::Graph graph;
+    graph.Add("object", "Entity").Set("component", "Mesh").Set("entity", "Blade");
+    graph.Add("parts", "MeshBuffers").Wire("mesh", "object", "field.mesh");
+    graph.Add("cells", "Grid").Set("countX", 1);
+    graph.Add("at", "Vec3").Wire("x", "cells", "x").Set("y", 0).Set("z", 0);
+    graph.Add("matrix", "MatrixCompose").Wire("position", "at").Set("scale", 0.5);
+    graph.Add("matrices", "BufferBuilder").Set("layout", Value::List { Field("model", "eMat4") }).Wire("field.model", "matrix");
+    graph.Add("canvas", "Image").Set("format", "eRGBA8_UNORM").Set("extent", Value::List { support::Size, support::Size })
+        .Set("usage", Value::List { "eColorAttachment", "eTransferSrc" });
+    graph.Add("view", "ImageView").Wire("image", "canvas");
+    graph.Add("target", "Framebuffer").Set("color[0].name", "color").Wire("color[0].view", "view");
+    graph.Add("pipeline", "GraphicsPipeline").Set("vertex.module", "gridded").Set("vertex.entry", "vertexMain")
+        .Set("fragment.module", "gridded").Set("fragment.entry", "fragmentMain").Wire("framebuffer", "target");
+    graph.Add("draw", "Draw").Wire("pipeline", "pipeline").Wire("mesh", "object", "field.mesh").Wire("param.matrices", "matrices").Wire("instances", "matrices", "count");
+    graph.Add("screen", "Screen");
+    graph.Add("show", "Blit").Wire("source", "canvas").Wire("destination", "screen");
+    runtime.Set(graph);
+    for (int i = 0; i < 3; ++i) Frame();
+    EXPECT_LT(scene->Pixel(16, 16).y, 50) << "nothing to draw yet";
+
+    const kecs::Entity blade = scene->world.Create();
+    scene->world.Rename(blade, "Blade");
+    scene->world.Add<kgraph::Mesh>(blade, { runtime.ResourceOf("$cube") });
+    for (int i = 0; i < 4; ++i) Frame();
+    Ok();
+    EXPECT_GT(scene->Pixel(16, 16).y, 200);
+    const Value cube = runtime.ValueOf("parts", "vertexCount");
+
+    scene->world.Add<kgraph::Mesh>(blade, { runtime.ResourceOf("$sphere") });
+    for (int i = 0; i < 4; ++i) Frame();
+    Ok();
+    EXPECT_GT(scene->Pixel(16, 16).y, 200);
+    EXPECT_NE(runtime.ValueOf("parts", "vertexCount"), cube) << "another mesh, and its buffers with it";
+    const auto builds = runtime.Status("draw")->builds;
+    for (int i = 0; i < 4; ++i) Frame();
+    EXPECT_EQ(runtime.Status("draw")->builds, builds) << "built again only when it is another";
+}

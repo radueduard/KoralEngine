@@ -87,7 +87,8 @@ namespace {
             if (c.watched.empty()) return;
             runtime.Watch(c.watched);
             std::optional<kgraph::Peek> peek;
-            for (int i = 0; i < 8 && !(peek && !peek->bytes.empty()); ++i) { Frame(); peek = runtime.Watched(c.watched); }
+            // (All eight: the first there is may be looked at before the GPU has copied anything into it.)
+            for (int i = 0; i < 8; ++i) { Frame(); peek = runtime.Watched(c.watched); }
             ASSERT_TRUE(peek && !peek->bytes.empty()) << c.watched << ": nothing to look at. " << runtime.WatchProblem(c.watched);
             if (peek->format == "eRGBA16_SFLOAT") {
                 float largest = 0.f;

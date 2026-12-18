@@ -213,7 +213,7 @@ TEST_F(BufferTest, WhatTheShaderDoesNotHaveIsSaid) {
     graph = Lights();
     graph.Find("lamp data")->Wire("field.cone", "spots", "field.innerAngle");
     runtime.Set(graph);
-    EXPECT_NE(runtime.Status("lamp data")->error.find("more than one ForEach"), std::string::npos) << runtime.Status("lamp data")->error;
+    EXPECT_NE(runtime.Status("lamp data")->error.find("more than one loop"), std::string::npos) << runtime.Status("lamp data")->error;
 
     // A component there is none of yet has nobody; made, its fields are there.
     graph = Lights();

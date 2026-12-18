@@ -182,6 +182,8 @@ namespace kgraph
      *        starts as anything might: it does.
      */
     [[nodiscard]] bool Applies(const Port& port, const Node& node);
+    /** @brief Whether a node of @p type is a loop of nodes — a Repeat, a Zip: what is wired from it is there once for each of its turns. */
+    [[nodiscard]] bool IsRepeat(std::string_view type);
     /** @brief Whether a pass node of @p type may run on the async compute queue: what records compute dispatches and copies only. */
     [[nodiscard]] bool RunsAsync(std::string_view type);
 

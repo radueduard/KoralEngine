@@ -32,6 +32,95 @@ namespace kgraph
             return it == passScripts.end() ? nullptr : &it->second;
         }
 
+    auto Runtime::Impl::ScriptFunctionNamed(const std::string_view name) const -> const FunctionScripted*
+    {
+            if (source) return source->ScriptFunctionNamed(name);
+            const auto it = scriptFunctions.find(name);
+            return it == scriptFunctions.end() ? nullptr : &it->second;
+        }
+
+    auto Runtime::Impl::CallScriptFunction(const Inputs& inputs, Built& out) const -> Expected<void>
+    {
+            const auto wanted = inputs.find("function");
+            const std::string* name = wanted == inputs.end() ? nullptr : wanted->second.value.String();
+            if (!name || name->empty()) return Fail("'function' is the script's function it calls, as <Class>.<function>: a [GraphFunction] of a GraphFunctions class");
+            out.outputs.try_emplace("out");
+            out.outputs["count"].value = Value(1);      // how many things it returned: of one that returns a list, the list's
+            const FunctionScripted* script = ScriptFunctionNamed(*name);
+            if (!script) {
+                // Not one there is yet: the scripts have not been run. Nothing, until they are.
+                out.status.note = std::format("no script that runs has a function '{}': it gives nothing until one does", *name);
+                return {};
+            }
+            const ScriptFunction& function = script->function;
+            std::vector<double> arguments;
+            std::vector<std::size_t> lengths;
+            for (std::size_t i = 0; i < function.parameters.size(); ++i) {
+                const auto& parameter = function.parameters[i];
+                const std::size_t width = script->widths[i];
+                const bool list = ScriptFunction::IsList(parameter.type);
+                const Shape shape = ShapeNamed(list ? std::string_view(parameter.type).substr(0, parameter.type.size() - 2) : std::string_view(parameter.type));
+                Port port { parameter.name, PortKind::eValue, list ? "list" : width == 16 ? "matrix" : width > 1 ? "vector" : shape.scalar == Scalar::eBool ? "bool" : "number", false,
+                            std::format("{}'s {}: a {}.", function.name, parameter.name, parameter.type), nullptr };
+                if (!list) port.shape = shape;
+                port.initial = parameter.initial;
+                port.place = list || width == 16 ? Placement::eWire : Placement::eNode;
+                const auto given = inputs.find(parameter.name);
+                const Value& value = given != inputs.end() && !given->second.value.IsNull() ? given->second.value : parameter.initial;
+                const std::size_t at = arguments.size();
+                if (list) {
+                    // As many as there are: none, when it is given nothing.
+                    if (given != inputs.end() && (given->second.resource || !given->second.items.empty()))
+                        return Fail(std::format("'{}' is a {}: what it is wired has images, buffers or other resources in it", parameter.name, parameter.type));
+                    if (const auto* items = value.Items(); !value.IsNull() && !(items && items->empty())) {
+                        const auto numbers = NumbersOf(value, parameter.name.c_str());
+                        if (!numbers) return Fail(numbers.error());
+                        if (numbers->size() % width != 0) return Fail(std::format("'{}' is a {}, {} numbers each: {} are not a whole number of them", parameter.name, parameter.type, width, numbers->size()));
+                        arguments.insert(arguments.end(), numbers->begin(), numbers->end());
+                    }
+                } else if (value.IsNull()) {
+                    for (std::size_t n = 0; n < width; ++n) arguments.push_back(width == 16 && n % 5 == 0 ? 1.0 : 0.0);
+                } else if (const bool* on = value.Bool()) {
+                    arguments.insert(arguments.end(), width, *on ? 1.0 : 0.0);
+                } else if (const double* number = value.Number(); number && width < 16) {
+                    arguments.insert(arguments.end(), width, *number);
+                } else {
+                    const auto numbers = NumbersOf(value, parameter.name.c_str());
+                    if (!numbers) return Fail(numbers.error());
+                    if (numbers->size() != width) return Fail(std::format("'{}' is a {}: {} numbers, not {}", parameter.name, parameter.type, width, numbers->size()));
+                    arguments.insert(arguments.end(), numbers->begin(), numbers->end());
+                }
+                if (shape.Whole()) for (std::size_t n = at; n < arguments.size(); ++n) arguments[n] = std::round(arguments[n]);
+                lengths.push_back(arguments.size() - at);
+                out.ports.push_back(std::move(port));
+            }
+            for (const auto& given : inputs | std::views::keys)
+                if (given != "function" && std::ranges::find(function.parameters, given, &ScriptFunction::Parameter::name) == function.parameters.end())
+                    return Fail(std::format("{} has no argument '{}'", function.name, given));
+            const bool list = ScriptFunction::IsList(function.result);
+            std::vector<double> result(list ? 0 : script->returned, 0.0);
+            if (std::string why = function.call(arguments, lengths, result); !why.empty()) return Fail(std::format("{}: {}", function.name, why));
+            Value& returned = out.outputs["out"].value;
+            if (list) {
+                if (script->returned == 0 || result.size() % script->returned != 0) return Fail(std::format("{} returned {} numbers, which are no {}", function.name, result.size(), function.result));
+                Value::List things;
+                things.reserve(result.size() / script->returned);
+                for (auto at = result.begin(); at != result.end(); at += static_cast<std::ptrdiff_t>(script->returned)) {
+                    if (script->returned > 1) things.emplace_back(Value::List(at, at + static_cast<std::ptrdiff_t>(script->returned)));
+                    else if (function.result == "Bool[]") things.emplace_back(*at != 0.0);
+                    else things.emplace_back(*at);
+                }
+                out.outputs["count"].value = static_cast<double>(things.size());
+                returned = Value(std::move(things));
+                return {};
+            }
+            result.resize(script->returned, 0.0);
+            if (result.size() > 1) returned = Value(Value::List(result.begin(), result.end()));
+            else if (function.result == "Bool") returned = Value(result[0] != 0.0);
+            else returned = Value(result[0]);
+            return {};
+        }
+
     auto Runtime::Impl::ScriptsVersion() const -> std::uint64_t
     { return source ? source->ScriptsVersion() : scriptsVersion; }
 
@@ -729,6 +818,22 @@ namespace kgraph
             auto info = std::make_shared<PipelineInfo>();
             auto translated = AsTheBuilderTakesThem(node, description, given, *info, out);
             if (!translated) return Fail(translated.error());
+            // As many samples a pixel as what it draws into has, when its node does not say: the same function draws into either.
+            if (description.name == "GraphicsPipeline")
+                if (const auto into = translated->find("framebuffer"); into != translated->end() && into->second.resource && into->second.resource->handle
+                                                                       && into->second.resource->kind == "Framebuffer") {
+                    const auto own = node.inputs.find("multisampleState");
+                    const Value::Members* said = own == node.inputs.end() ? nullptr : own->second.value.Named();
+                    const bool says = own != node.inputs.end() && (own->second.link || (said && std::ranges::find(*said, "sampleCount", [](const auto& m) { return m.first; }) != said->end()));
+                    const auto samples = static_cast<unsigned>(kor::capi::FramebufferOf(into->second.resource->handle)->Samples());
+                    if (!says && samples > 1) {
+                        Resolved& state = (*translated)["multisampleState"];
+                        Value::Members members = state.value.Named() ? *state.value.Named() : Value::Members { { "sampleShadingEnable", false }, { "minSampleShading", 1 } };
+                        std::erase_if(members, [](const auto& m) { return m.first == "sampleCount"; });
+                        members.emplace_back("sampleCount", std::format("e{}", samples));
+                        state.value = Value(std::move(members));
+                    }
+                }
             const Inputs& inputs = *translated;
             info->shaders = ShadersOf(inputs, &info->vertexShader);
             const Interface interface = Reflect(info->shaders, Kinds(), world);
@@ -1184,7 +1289,7 @@ namespace kgraph
                     if (const auto wired = node.inputs.find(name); wired != node.inputs.end() && wired->second.link && !instancesOf(name))
                         Follows(wired->second.link->node, sources, run->chain, seen);
                 if (sources.size() > 1)
-                    return Fail(std::format("what it draws with follows more than one ForEach, '{}' and '{}': a draw is one element of one", *sources.begin(), *std::next(sources.begin())));
+                    return Fail(std::format("what it draws with follows more than one loop, '{}' and '{}': a draw is one element of one", *sources.begin(), *std::next(sources.begin())));
                 const Built* each = nullptr;
                 if (!sources.empty()) {
                     run->each = *sources.begin();
@@ -1266,10 +1371,7 @@ namespace kgraph
                 if (!unfilled.empty())
                     out.status.note = unfilled + ": zero, or the pipeline's own component's where an entity has one";
                 // What is worked out between asks the ForEach for what it is worked out of.
-                for (const auto& id : run->chain)
-                    if (const Node* between = current ? CurrentNode(id) : nullptr)
-                        for (const auto& input : between->inputs | std::views::values)
-                            if (input.link && input.link->node == run->each) run->asked.insert(input.link->output);
+                AskedOf(run->each, run->chain, run->asked);
                 return run;
             };
 
@@ -1794,7 +1896,7 @@ namespace kgraph
                 const std::optional<kor::u64> vertexCount = has("vertexCount") ? std::optional<kor::u64>(whole("vertexCount", 3)) : std::nullopt;
                 const kor::u32 firstVertex = whole("firstVertex");
                 const auto vertexOffset = static_cast<kor::i32>(std::llround(num("vertexOffset", 0, -2147483648.0, 2147483647.0)));
-                const kor::u32 instances = static_cast<kor::u32>(std::llround(num("instances", 1, 1)));
+                const kor::u32 instances = static_cast<kor::u32>(std::llround(num("instances", 1, 0)));
                 const kor::u32 firstInstance = whole("firstInstance");
                 kor::u32 taskGroups[3] { 1, 1, 1 };
                 if (const auto read = counts("tasks", taskGroups, "a number of groups"); !read) return Fail(read.error());
@@ -2170,13 +2272,38 @@ namespace kgraph
     auto Runtime::Impl::BuildCubeFace(const Inputs& inputs, Built& out) -> Expected<void>
     {
             static const kor::Vec3 towards[6] { { 1.f, 0.f, 0.f }, { -1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.f, -1.f, 0.f }, { 0.f, 0.f, 1.f }, { 0.f, 0.f, -1.f } };
-            static const kor::Vec3 ups[6] { { 0.f, 1.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.f, 0.f, 1.f }, { 0.f, 0.f, 1.f }, { 0.f, 1.f, 0.f }, { 0.f, 1.f, 0.f } };
+            static const kor::Vec3 ups[6] { { 0.f, 1.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.f, 0.f, -1.f }, { 0.f, 0.f, 1.f }, { 0.f, 1.f, 0.f }, { 0.f, 1.f, 0.f } };
             const auto it = inputs.find("face");
             const double* face = it == inputs.end() ? nullptr : it->second.value.Number();
             const int which = face ? static_cast<int>(std::lround(*face)) : 0;
             if (which < 0 || which > 5) return Fail(std::format("'face' is from 0 to 5, not {}", which));
             out.outputs["direction"].value = Three(towards[which]);
             out.outputs["up"].value = Three(ups[which]);
+
+            // The camera of it: what it sees from `position`, as the cube's layer is to have it.
+            kor::Vec3 position(0.f);
+            if (const auto at = inputs.find("position"); at != inputs.end() && !at->second.value.IsNull()) {
+                const auto numbers = NumbersOf(at->second.value, "position");
+                if (!numbers) return Fail(numbers.error());
+                if (numbers->size() < 3) return Fail("'position' is where it is seen from: three numbers");
+                position = { static_cast<float>((*numbers)[0]), static_cast<float>((*numbers)[1]), static_cast<float>((*numbers)[2]) };
+            }
+            const auto number = [&](const char* name, const float otherwise) {
+                const auto at = inputs.find(name);
+                return at != inputs.end() && at->second.value.Number() ? static_cast<float>(*at->second.value.Number()) : otherwise;
+            };
+            const float near = std::max(number("near", 0.1f), 1e-4f), far = number("far", 100.f);
+            if (far <= near) return Fail(std::format("'far' ({}) is to be farther than 'near' ({})", far, near));
+            const kor::Mat4 view = kor::LookAt(position, position + towards[which], ups[which]);
+            // A picture's rows go down, and a cube map's faces are seen from inside it, which is the other way across.
+            kor::Mat4 projection = kor::Perspective(1.57079632679489661923f, 1.f, near, far);
+            for (int column = 0; column < 4; ++column) {
+                projection[column][0] = -projection[column][0];
+                projection[column][1] = -projection[column][1];
+            }
+            out.outputs["view"].value = Matrix(view);
+            out.outputs["projection"].value = Matrix(projection);
+            out.outputs["viewProjection"].value = Matrix(projection * view);
             return {};
         }
 
@@ -2691,6 +2818,63 @@ namespace kgraph
                 if (option == inputs.end()) return Fail(std::format("'index' is {}, and there is no 'option[{}]' wired", chosen.ToJson(), which));
                 out.outputs["out"].value = option->second.value;
                 out.outputs["out"].resource = option->second.resource;
+                out.outputs["out"].items = option->second.items;
+                return {};
+            }
+            // Lists: of anything, a resource as well as a value.
+            if (node.type == "List") {
+                // In the order of their numbers, one that was taken out leaving no gap.
+                std::map<int, const Resolved*> given;
+                for (const auto& [name, item] : inputs)
+                    if (name.starts_with("item[") && (item.resource || !item.items.empty() || !item.value.IsNull())) given[std::atoi(name.c_str() + 5)] = &item;
+                const auto of = inputs.find("of");
+                const std::string kind = of != inputs.end() && of->second.value.String() ? *of->second.value.String() : "Anything";
+                const Shape shape = ShapeNamed(kind);
+                if (kind != "Anything" && !shape.Known()) return Fail(std::format("'of' is Anything, Float, Int, Bool, Vec2, Vec3 or Vec4, not '{}'", kind));
+                std::vector<Output> items;
+                for (const auto& [at, item] : given) {
+                    if (!shape.Known()) { items.push_back(Output { item->value, item->resource, item->items }); continue; }
+                    if (item->resource || !item->items.empty()) return Fail(std::format("'item[{}]' is no {}", at, kind));
+                    items.push_back(Output { Conform(item->value, shape), nullptr });
+                }
+                out.outputs["count"].value = static_cast<double>(items.size());
+                out.outputs["out"] = ListOf(std::move(items));
+                return {};
+            }
+            if (node.type == "Item" || node.type == "Group" || node.type == "Flatten") {
+                const auto given = inputs.find("list");
+                auto items = given == inputs.end() ? std::nullopt : ItemsOf(given->second);
+                if (!items) return Fail("'list' is a list: a Collect's `items`, a Group's, a List's, a script's function's");
+                const auto number = [&](const char* name) -> const Value* {
+                    const auto it = inputs.find(name);
+                    return it == inputs.end() || it->second.value.IsNull() ? nullptr : &it->second.value;
+                };
+                if (node.type == "Item") {
+                    const Value* which = number("index");
+                    if (which && !which->Number()) return Fail("'index' is a number: which thing of the list, from 0");
+                    const double index = which ? *which->Number() : static_cast<double>(items->size()) - 1.0;
+                    if (index < 0 || index >= static_cast<double>(items->size())) return Fail(std::format("there is no thing {} in a list of {}", index, items->size()));
+                    out.outputs["out"] = std::move((*items)[static_cast<std::size_t>(index)]);
+                    return {};
+                }
+                std::vector<Output> made;
+                if (node.type == "Group") {
+                    const Value* size = number("size");
+                    if (!size || !size->Number() || *size->Number() < 1 || *size->Number() != std::floor(*size->Number())) return Fail("'size' is how many things go in a group: a whole number, from 1");
+                    const auto each = static_cast<std::size_t>(std::min(*size->Number(), 1e9));
+                    for (std::size_t first = 0; first < items->size(); first += each) {
+                        const auto from = items->begin() + static_cast<std::ptrdiff_t>(first);
+                        made.push_back(ListOf(std::vector<Output>(from, from + static_cast<std::ptrdiff_t>(std::min(each, items->size() - first)))));
+                    }
+                } else {
+                    for (auto& item : *items) {
+                        auto inner = ItemsOf(item);
+                        if (!inner) return Fail("'list' is a list of lists: there is one thing in it that is none");
+                        made.insert(made.end(), std::make_move_iterator(inner->begin()), std::make_move_iterator(inner->end()));
+                    }
+                }
+                out.outputs["count"].value = static_cast<double>(made.size());
+                out.outputs["out"] = ListOf(std::move(made));
                 return {};
             }
             // A Bundle is wiring where it can be written out before anything runs (a buffer's `fields`, a draw's `push`); and
@@ -2737,6 +2921,7 @@ namespace kgraph
                 const double low = unsigned_ ? 0.0 : -2147483648.0, high = unsigned_ ? 4294967295.0 : 2147483647.0;
                 return std::clamp(std::trunc(n), low, high);
             };
+            if (type == "ScriptFunction") return CallScriptFunction(inputs, out);
             if (const auto distribution = random::DistributionOfNode(type)) return BuildRandom(node, *distribution, inputs, result);
             if (type == "RandomDevice") {
                 auto [kept, fresh] = deviceSeeds.try_emplace(node.id);

@@ -529,3 +529,334 @@ TEST_F(FlowTest, ADebugViewIsShownInTheViewThatAsksForIt) {
     EXPECT_TRUE(runs("for the game"));
     for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
 }
+
+// Lists hold anything, and are taken apart and put together: in groups, one by number, lists of lists as one, and gone
+// through a value at a time, however many.
+TEST_F(FlowTest, AListIsGroupedFlattenedAndGoneThrough) {
+    auto& runtime = *scene->runtime;
+    kgraph::Graph graph;
+    graph.Add("cells", "Grid").Set("countX", 7);
+    graph.Add("pair", "Vec2").Wire("x", "cells", "index").Set("y", 5);
+    graph.Add("pairs", "Collect").Wire("value", "pair");
+    graph.Add("threes", "Group").Wire("list", "pairs", "items").Set("size", 3);
+    graph.Add("last", "Item").Wire("list", "threes");
+    graph.Add("second", "Item").Wire("list", "threes").Set("index", 1);
+    graph.Add("flat", "Flatten").Wire("list", "threes");
+    graph.Add("made", "List").Wire("item[0]", "pairs", "count").Wire("item[1]", "second");
+    graph.Add("each", "ForEachItem").Wire("list", "flat");
+    graph.Add("more", "Add").Wire("a", "each", "item").Wire("b", "each", "index");
+    graph.Add("buffer", "BufferBuilder").Set("layout", Value::List { Value::Members { { "name", "v" }, { "type", "eVec2" } } }).Wire("field.v", "more");
+    runtime.Set(graph);
+    for (int i = 0; i < 2; ++i) Frame();
+    for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+    EXPECT_EQ(runtime.ValueOf("pairs").Items()->size(), 14u) << "its numbers, one after another, as ever";
+    EXPECT_EQ(runtime.ValueOf("threes", "count"), Value(3));
+    EXPECT_EQ(runtime.ValueOf("last"), Value(Value::List { Value::List { 6, 5 } })) << "the last group has what is left";
+    EXPECT_EQ(runtime.ValueOf("second").Items()->size(), 3u);
+    EXPECT_EQ(runtime.ValueOf("flat"), runtime.ValueOf("pairs", "items"));
+    EXPECT_EQ(runtime.ValueOf("made").Items()->front(), Value(7));
+    EXPECT_EQ(runtime.ValueOf("buffer", "count"), Value(7)) << "an element of the buffer for each thing";
+    EXPECT_EQ(runtime.EachOf("more"), "each");
+
+    // Fewer of them: the list is another, and what is made of it.
+    graph.Find("cells")->Set("countX", 4);
+    graph.Find("second")->Set("index", 9);
+    runtime.Set(graph);
+    Frame();
+    EXPECT_EQ(runtime.ValueOf("buffer", "count"), Value(4));
+    EXPECT_NE(runtime.Status("second")->error.find("no thing 9"), std::string::npos) << runtime.Status("second")->error;
+}
+
+// A List `of` vectors has them typed on it, each made one — a number is all its parts — and an element of a buffer each.
+TEST_F(FlowTest, AListOfVectorsIsTypedOnItsNode) {
+    auto& runtime = *scene->runtime;
+    kgraph::Graph graph;
+    graph.Add("wired", "Vec3").Set("x", 7).Set("y", 8).Set("z", 9);
+    graph.Add("places", "List").Set("of", "Vec3").Set("item[0]", Value::List { 1, 2, 3 }).Set("item[2]", 4).Wire("item[10]", "wired");
+    graph.Add("each", "ForEachItem").Wire("list", "places");
+    graph.Add("buffer", "BufferBuilder").Set("layout", Value::List { Value::Members { { "name", "v" }, { "type", "eVec3" } } }).Wire("field.v", "each", "item");
+    runtime.Set(graph);
+    for (int i = 0; i < 2; ++i) Frame();
+    for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+    EXPECT_EQ(runtime.ValueOf("places"), Value(Value::List { Value::List { 1, 2, 3 }, Value::List { 4, 4, 4 }, Value::List { 7, 8, 9 } })) << "in order, no gap where one was taken out";
+    EXPECT_EQ(runtime.ValueOf("buffer", "count"), Value(3));
+}
+
+// A loop of values in a loop of entities: the directions gone through for each light, the first Collect's list one for
+// each light, the second's a list of those. What the first gives is each light's own, in a buffer as well.
+TEST_F(FlowTest, ALoopOfValuesIsInALoopOfEntities) {
+    auto& runtime = *scene->runtime;
+    auto& world = scene->world;
+    std::vector<kecs::Entity> lights;
+    for (int i = 0; i < 3; ++i) {
+        lights.push_back(world.Create());
+        support::Give(world, lights.back(), "PointLight", { { "range", { 7.f } } });
+        world.SetPosition(lights.back(), kecs::Vec3(static_cast<float>(i + 1), 0.f, 0.f));
+    }
+    Value::List faces;
+    const std::array<std::array<int, 3>, 6> towards { { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } } };
+    kgraph::Graph graph;
+    auto& list = graph.Add("directions", "List").Set("of", "Vec3");
+    for (std::size_t i = 0; i < 6; ++i) list.Set(std::format("item[{}]", i), Value::List { towards[i][0], towards[i][1], towards[i][2] });
+    graph.Add("lamps", "ForEach").Set("component", "PointLight");
+    graph.Add("direction", "ForEachItem").Wire("list", "directions");
+    graph.Add("where", "Multiply").Wire("a", "lamps", "worldPosition").Set("b", 1);
+    graph.Add("target", "Add").Wire("a", "where").Wire("b", "direction", "item");
+    graph.Add("view", "View").Wire("position", "lamps", "worldPosition").Wire("target", "target");
+    graph.Add("faces", "Collect").Wire("value", "view");
+    graph.Add("targets", "Collect").Wire("value", "target");
+    graph.Add("lights", "Collect").Wire("value", "faces", "items");
+    graph.Add("spots", "Collect").Wire("value", "targets", "items");
+    graph.Add("flat", "Flatten").Wire("list", "spots", "items");
+    graph.Add("each", "ForEachItem").Wire("list", "flat");
+    graph.Add("all", "BufferBuilder").Set("layout", Value::List { Value::Members { { "name", "v" }, { "type", "eVec3" } } }).Wire("field.v", "each", "item");
+    runtime.Set(graph);
+    for (int i = 0; i < 3; ++i) Frame();
+    for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+    EXPECT_EQ(runtime.ValueOf("faces", "count"), Value(6));
+    EXPECT_EQ(runtime.ValueOf("lights", "count"), Value(3));
+    const auto check = [&](const std::size_t many) {
+        const Value spots = runtime.ValueOf("spots", "items"), views = runtime.ValueOf("lights", "items");
+        ASSERT_TRUE(spots.Items() && views.Items());
+        ASSERT_EQ(spots.Items()->size(), many);
+        ASSERT_EQ(views.Items()->size(), many);
+        for (std::size_t i = 0; i < many; ++i) {
+            ASSERT_EQ((*spots.Items())[i].Items()->size(), 6u);
+            ASSERT_EQ((*views.Items())[i].Items()->size(), 6u);
+            for (std::size_t face = 0; face < 6; ++face)
+                EXPECT_EQ((*(*spots.Items())[i].Items())[face], Value(Value::List { static_cast<double>(i + 1) + towards[face][0], towards[face][1], towards[face][2] })) << i << " " << face;
+            for (std::size_t other = 0; other < i; ++other) EXPECT_NE((*views.Items())[i], (*views.Items())[other]);
+        }
+        EXPECT_EQ(runtime.ValueOf("all", "count"), Value(static_cast<double>(many * 6)));
+    };
+    check(3);
+    EXPECT_EQ(runtime.EachOf("view"), "direction");
+    EXPECT_EQ(runtime.EachOf("faces"), "lamps");
+    EXPECT_EQ(runtime.EachOf("lights"), "");
+    EXPECT_EQ(runtime.LoopAround("direction"), "lamps");
+    EXPECT_EQ(runtime.LoopAround("each"), "");
+    world.Destroy(lights.back());
+    for (int i = 0; i < 2; ++i) Frame();
+    check(2);
+}
+
+// A view wired from a loop of values is one view, which a Collect of it says; from a Repeat over the list, one each.
+TEST_F(FlowTest, ACollectOfWhatIsMadeOnceSaysSo) {
+    auto& runtime = *scene->runtime;
+    kgraph::Graph graph;
+    graph.Add("lamps", "Grid").Set("countX", 2);
+    graph.Add("every", "Collect").Wire("value", "lamps", "index");
+    graph.Add("maps", "Image").Set("format", "eRGBA8_UNORM").Set("extent.x", 16).Set("extent.y", 16).Set("arrayLayers", 12);
+    graph.Add("first", "Multiply").Wire("a", "lamps", "index").Set("b", 6);
+    graph.Add("cube", "ImageView").Wire("image", "maps").Set("viewType", "eCube").Wire("baseArrayLayer", "first").Set("arrayLayerCount", 6);
+    graph.Add("cubes", "Collect").Wire("value", "cube");
+    runtime.Set(graph);
+    Frame();
+    EXPECT_NE(runtime.Status("cubes")->error.find("Repeat"), std::string::npos) << runtime.Status("cubes")->error;
+    graph.Add("each", "Repeat").Wire("over", "every", "items");
+    graph.Find("first")->Wire("a", "each", "index");
+    runtime.Set(graph);
+    for (int i = 0; i < 2; ++i) Frame();
+    for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+    EXPECT_EQ(runtime.ValueOf("cubes", "count"), Value(2));
+}
+
+// Which of several resources is chosen follows the number that chooses it, as the world changes it: an Item's, and a Switch's.
+TEST_F(FlowTest, AResourceChosenByANumberOfTheWorldIsTheOneItSaysNow) {
+    auto& runtime = *scene->runtime;
+    auto& world = scene->world;
+    const auto chooser = world.Create();
+    support::Give(world, chooser, "PointLight", { { "range", { 0.f } } });
+    kgraph::Graph graph;
+    graph.Add("chooser", "Entity").Set("component", "PointLight");
+    for (int i = 0; i < 2; ++i)
+        graph.Add(std::format("image {}", i), "Image").Set("format", "eRGBA8_UNORM").Set("extent.x", 8 * (i + 1)).Set("extent.y", 8);
+    graph.Add("both", "List").Wire("item[0]", "image 0").Wire("item[1]", "image 1");
+    graph.Add("item", "Item").Wire("list", "both").Wire("index", "chooser", "field.range");
+    graph.Add("switch", "Switch").Wire("option[0]", "image 0").Wire("option[1]", "image 1").Wire("index", "chooser", "field.range");
+    graph.Add("view", "ImageView").Wire("image", "item");
+    runtime.Set(graph);
+    Frame();
+    for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+    EXPECT_EQ(runtime.ImageOf("item").Get(), runtime.ImageOf("image 0").Get());
+    support::Give(world, chooser, "PointLight", { { "range", { 1.f } } });
+    const auto views = runtime.Status("view")->builds;
+    for (int i = 0; i < 3; ++i) Frame();
+    EXPECT_EQ(runtime.ImageOf("item").Get(), runtime.ImageOf("image 1").Get());
+    EXPECT_EQ(runtime.ImageOf("switch").Get(), runtime.ImageOf("image 1").Get());
+    EXPECT_EQ(runtime.Status("view")->builds, views + 1) << "what is made of it is made of the other: once";
+}
+
+// Loops of values, three deep and the innermost's list another for each: `inside` says which is in which, and two that are
+// in neither say so.
+TEST_F(FlowTest, LoopsOfValuesAreInsideOneAnother) {
+    auto& runtime = *scene->runtime;
+    kgraph::Graph graph;
+    graph.Add("a", "Grid").Set("countX", 2);
+    graph.Add("b", "Grid").Set("countX", 3).Wire("inside", "a", "index");
+    graph.Add("tens", "Multiply").Wire("a", "a", "index").Set("b", 10);
+    graph.Add("ab", "Add").Wire("a", "tens").Wire("b", "b", "index");
+    graph.Add("row", "Collect").Wire("value", "ab");                 // of each a: [a0 a1 a2]
+    graph.Add("c", "ForEachItem").Wire("list", "row", "items");      // gone through for each a
+    graph.Add("more", "Add").Wire("a", "c", "item").Set("b", 1);
+    graph.Add("again", "Collect").Wire("value", "more");
+    graph.Add("table", "Collect").Wire("value", "again", "items");
+    runtime.Set(graph);
+    for (int i = 0; i < 3; ++i) Frame();
+    for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+    EXPECT_EQ(runtime.ValueOf("table", "items"), Value(Value::List { Value::List { 1, 2, 3 }, Value::List { 11, 12, 13 } }));
+
+    graph.Find("b")->inputs.erase("inside");
+    runtime.Set(graph);
+    Frame();
+    EXPECT_NE(runtime.Status("row")->error.find("neither inside the other"), std::string::npos) << runtime.Status("row")->error;
+}
+
+// A loop of nodes through a list has a turn for each thing in it, at once; a Zip goes through several, as far as the
+// shortest; one `inside` another is there on each of its turns; and a Collect of what a loop made is a list again.
+TEST_F(FlowTest, ALoopGoesThroughListsAndIsCollected) {
+    auto& runtime = *scene->runtime;
+    kgraph::Graph graph;
+    graph.Add("rows", "Repeat").Set("count", 3);
+    graph.Add("columns", "Repeat").Set("count", 2).Wire("inside", "rows", "index");
+    graph.Add("ten", "Multiply").Wire("a", "rows", "index").Set("b", 10);
+    graph.Add("cell", "Add").Wire("a", "ten").Wire("b", "columns", "index");
+    graph.Add("row", "Collect").Wire("value", "cell");
+    graph.Add("table", "Collect").Wire("value", "row", "items");
+    graph.Add("over", "Repeat").Wire("over", "table", "items");
+    graph.Add("sum", "Dot").Wire("a", "over", "item").Set("b", Value::List { 1, 1 });
+    graph.Add("sums", "Collect").Wire("value", "sum");
+    graph.Add("four", "Repeat").Set("count", 4);
+    graph.Add("square", "Multiply").Wire("a", "four", "index").Wire("b", "four", "index");
+    graph.Add("squares", "Collect").Wire("value", "square");
+    graph.Add("both", "Zip").Wire("a", "sums", "items").Wire("b", "squares", "items");
+    graph.Add("plus", "Add").Wire("a", "both", "a").Wire("b", "both", "b");
+    graph.Add("all", "Collect").Wire("value", "plus");
+    runtime.Set(graph);
+    for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+    EXPECT_EQ(runtime.TurnsOf("cell").size(), 6u);
+    EXPECT_EQ(runtime.TurnsOf("row").size(), 3u) << "in the outer loop, once for all the inner's turns";
+    EXPECT_EQ(runtime.ValueOf("table", "items"), Value(Value::List { Value::List { 0, 1 }, Value::List { 10, 11 }, Value::List { 20, 21 } }));
+    EXPECT_EQ(runtime.ValueOf("sums"), Value(Value::List { 1, 21, 41 })) << "set, and there: no frame waited for";
+    EXPECT_EQ(runtime.TurnsOf("plus").size(), 3u) << "as many as the shortest has";
+    EXPECT_EQ(runtime.ValueOf("all"), Value(Value::List { 1, 22, 45 }));
+
+    graph.Find("rows")->Set("count", 1);
+    runtime.Set(graph);
+    Frame();
+    for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+    EXPECT_EQ(runtime.ValueOf("all"), Value(Value::List { 1 }));
+
+    // What is no list, and one with nothing wired, say so.
+    graph.Find("over")->Wire("over", "table", "count");
+    graph.Find("both")->inputs.clear();
+    runtime.Set(graph);
+    Frame();
+    ASSERT_NE(runtime.Status("over"), nullptr);
+    EXPECT_NE(runtime.Status("over")->error.find("no list"), std::string::npos) << runtime.Status("over")->error;
+    ASSERT_NE(runtime.Status("both"), nullptr);
+    EXPECT_NE(runtime.Status("both")->error.find("wire one"), std::string::npos) << runtime.Status("both")->error;
+}
+
+// The point lights' shadow cubes, of lists: six cameras a light, collected; an image of as many layers; the cameras six at a
+// time, and a cube view of the image for each six; those two together, a draw for each camera of each; and every cube read
+// in one shader. A light come or gone is as many more or fewer of all of it.
+TEST_F(FlowTest, LightsCamerasAreAnImagesLayersAndACubeEach) {
+    auto& runtime = *scene->runtime;
+    kecs::World& world = scene->world;
+    const auto box = world.Create();
+    world.Add<kgraph::Mesh>(box, { runtime.ResourceOf("$cube") });
+    const auto lampAt = [&](const kecs::Vec3 place) {
+        const auto lamp = world.Create();
+        support::Give(world, lamp, "PointLight", { { "range", { 10.f } } });
+        world.SetPosition(lamp, place);
+        return lamp;
+    };
+    lampAt({ 0, 3, 0 });
+    lampAt({ 3, 0, 0 });
+
+    kgraph::Graph graph;
+    // Each light, six cameras; all of them.
+    graph.Add("lamps", "ForEach").Set("component", "PointLight").Set("repeat", 6);
+    graph.Add("face", "CubeFace").Wire("face", "lamps", "turn");
+    graph.Add("to", "Add").Wire("a", "lamps", "worldPosition").Wire("b", "face", "direction");
+    graph.Add("look", "View").Wire("position", "lamps", "worldPosition").Wire("target", "to").Wire("up", "face", "up");
+    graph.Add("lens", "Perspective").Set("fieldOfView", 90).Set("near", 0.05).Set("aspect", 1).Wire("far", "lamps", "field.range");
+    graph.Add("camera", "MatrixMultiply").Wire("a", "lens").Wire("b", "look");
+    graph.Add("cameras", "Collect").Wire("value", "camera");
+    graph.Add("maps", "Image").Set("format", "eD32_SFLOAT").Set("extent.x", 64).Set("extent.y", 64).Wire("arrayLayers", "cameras", "count");
+    // Six at a time, and a cube of each six.
+    graph.Add("lights", "Group").Wire("list", "cameras", "items").Set("size", 6);
+    graph.Add("light", "Repeat").Wire("over", "lights");
+    graph.Add("first", "Multiply").Wire("a", "light", "index").Set("b", 6);
+    graph.Add("cube", "ImageView").Wire("image", "maps").Set("viewType", "eCube").Wire("baseArrayLayer", "first").Set("arrayLayerCount", 6);
+    graph.Add("cubes", "Collect").Wire("value", "cube");
+    // Those together: each camera's draw into its layer, and the cube read.
+    graph.Add("pair", "Zip").Wire("a", "lights").Wire("b", "cubes", "items");
+    graph.Add("side", "Repeat").Wire("over", "pair", "a");
+    graph.Add("layer", "MultiplyAdd").Wire("a", "pair", "index").Set("b", 6).Wire("c", "side", "index");
+    graph.Add("layer view", "ImageView").Wire("image", "maps").Set("viewType", "e2D").Wire("baseArrayLayer", "layer").Set("arrayLayerCount", 1);
+    graph.Add("target", "Framebuffer").Wire("depthStencil.view", "layer view").Set("depthStencil.depth", 1).Set("depthStencil.name", "depth").Set("depthStencil.which", "Depth");
+    graph.Add("matrix", "BufferBuilder").Set("layout", Value::List { Value::Members { { "name", "m" }, { "type", "eMat4" } } }).Wire("field.m", "side", "item");
+    graph.Add("shape", "Primitive");
+    graph.Add("caster", "GraphicsPipeline").Set("stages", "eVertex").Set("vertex.module", "koral_shadow").Set("vertex.entry", "layerVertex")
+        .Set("fragment.module", "koral_shadow").Set("fragment.entry", "shadowFragment").Wire("vertex.layout", "shape", "layout")
+        .Wire("framebuffer", "target").Wire("param.maps", "matrix")
+        .Set("depthStencilState", Value::Members { { "depthTestEnable", true }, { "depthWriteEnable", true }, { "depthCompareOp", "eLessOrEqual" } });
+    graph.Add("everything", "Entities");
+    graph.Add("solid", "Filter").Wire("entities", "everything").Set("with", Value::List { "Mesh" });
+    graph.Add("cast", "Draw").Wire("pipeline", "caster").Wire("framebuffer", "target").Wire("mesh", "solid", "Mesh.mesh").Wire("push.model", "solid", "matrix").Set("push.layer", 0);
+    graph.Add("ways", "List");
+    graph.Add("down", "Vec3").Set("y", -1);
+    graph.Add("left", "Vec3").Set("x", -1);
+    graph.Find("ways")->Wire("item[0]", "down").Wire("item[1]", "left").Wire("item[2]", "left");
+    graph.Add("way", "Item").Wire("list", "ways").Wire("index", "pair", "index");
+    graph.Add("sampler", "Sampler").Set("minFilter", "eNearest").Set("magFilter", "eNearest").Set("addressModeU", "eClampToEdge").Set("addressModeV", "eClampToEdge");
+    for (const char* name : { "ones", "alls" })
+        graph.Add(name, "Buffer").Set("instanceCount", 256).Set("usage", Value::List { "eStorage", "eTransferSrc" });
+    graph.Add("read one", "ComputePipeline").Set("compute.module", "cubesCheck").Set("compute.entry", "one").Wire("param.cube", "pair", "b")
+        .Wire("param.sampler", "sampler").Wire("param.results", "ones");
+    graph.Add("run one", "Dispatch").Wire("pipeline", "read one").Set("groups.x", 1).Set("groups.y", 1).Set("groups.z", 1).Wire("push.towards", "way").Wire("push.at", "pair", "index");
+    graph.Add("whole", "ImageView").Wire("image", "maps").Set("viewType", "eCubeArray").Wire("arrayLayerCount", "cameras", "count");
+    graph.Add("read all", "ComputePipeline").Set("compute.module", "cubesCheck").Set("compute.entry", "all").Wire("param.cubes", "whole")
+        .Wire("param.sampler", "sampler").Wire("param.results", "alls");
+    graph.Add("run all", "Dispatch").Wire("pipeline", "read all").Set("groups.x", 1).Set("groups.y", 1).Set("groups.z", 1);
+    runtime.Set(graph);
+    for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+
+    const auto floats = [&](const char* id) {
+        runtime.Watch(id);
+        std::optional<kgraph::Peek> peek;
+        for (int i = 0; i < 8; ++i) { Frame(); peek = runtime.Watched(id); }
+        std::vector<float> out(64);
+        if (peek && peek->bytes.size() >= 256) std::memcpy(out.data(), peek->bytes.data(), 256);
+        return out;
+    };
+    const auto holds = [&](const std::size_t lights) {
+        for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+        EXPECT_EQ(runtime.ValueOf("cameras", "count"), Value(6 * lights));
+        EXPECT_EQ(runtime.ValueOf("maps", "arrayLayers"), Value(6 * lights)) << "a layer for each camera";
+        EXPECT_EQ(runtime.TurnsOf("cube").size(), lights);
+        EXPECT_EQ(runtime.TurnsOf("cast").size(), 6 * lights);
+    };
+    auto ones = floats("ones");
+    holds(2);
+    const auto alls = floats("alls");
+    for (std::size_t light = 0; light < 2; ++light) {
+        EXPECT_GT(ones[light * 2], 0.f);
+        EXPECT_LT(ones[light * 2], 1.f) << light << ": the box is towards there";
+        EXPECT_EQ(ones[light * 2 + 1], 1.f) << light << ": and nothing the other way";
+        EXPECT_FLOAT_EQ(alls[light * 2], ones[light * 2]) << "the same, of all of them in one";
+        EXPECT_FLOAT_EQ(alls[light * 2 + 1], 1.f);
+    }
+
+    // One more, and one fewer.
+    const auto third = lampAt({ 4, 0, 0 });
+    ones = floats("ones");
+    holds(3);
+    EXPECT_GT(ones[4], ones[2]) << "further off than the second";
+    EXPECT_LT(ones[4], 1.f);
+    world.Destroy(third);
+    (void)floats("ones");
+    holds(2);
+}

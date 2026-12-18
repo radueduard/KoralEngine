@@ -382,8 +382,18 @@ the editor will build its node list and its nodes from.
   node; one in `record`, or a command Koral's command buffer refused, makes the frame's pass do nothing, said in
   `Status(id)->note`. Whoever runs the graph says which scripts there are (`Runtime::SetPassScript`, a `PassScript` with
   its `ports`, `fields` and `calls`); one declared and run by nothing does nothing, and the note says so.
-- **Repeat**, **Previous**, **Element** and **Switch** are what is done more than once, and one of several
+- **ScriptFunction** calls a function of one of the project's scripts (see [scripts](scripts.md#functions-for-the-graph)),
+  named in `function` as `<Class>.<function>`: its arguments are the node's inputs, by name, and what it returns its `out`.
+  Wired from a loop it is called once an element, as any node between is worked out, and again only when what it is given
+  changes. For what is easier said as code than as nodes. Whoever runs the graph says which there are
+  (`Runtime::SetScriptFunction`); one nothing runs yet gives nothing, and `Status(id)->note` says so.
+- **Grid** is the indices of a grid, an element at a time, with no entity each. See [A grid's elements](#a-grids-elements).
+- **Repeat**, **Zip**, **Previous**, **Element** and **Switch** are what is done more than once, and one of several
   ways. See [Loops and branches](#loops-and-branches).
+- **Collect**, **Group**, **Flatten**, **List**, **Item** and **ForEachItem** make lists, of values or of images, and go
+  through them. See [Lists](#lists).
+- A **GraphicsPipeline** whose `multisampleState` does not say a `sampleCount` has as many samples as the `framebuffer` it is
+  given: the same function draws into one of four samples and into a cube map's face.
 - **Passes:** Clear, Blit (scaled, a part or all, and how a picture reaches the screen), Resolve (a
   multisampled image made an ordinary one), Copy (image to image of one size), CopyBuffer, ClearBuffer,
   CopyBufferToImage, CopyImageToBuffer, GenerateMipmaps, Dispatch, TraceRays and Draw. Every command the
@@ -452,10 +462,15 @@ worked out. The loop is written out with one turn until the graph has run, then 
 
 A **loop in a loop** is a Repeat wired from a loop: its `count` from that loop's `index`, or from a node of it. It is
 written out once for each turn of the outer (`columns [0]`, `columns [1]`), each a loop of its own, so that how many
-turns each has may differ. What is wired from both is in the inner: a node for each turn of each, `cell [2] [1]`, and
+turns each has may differ. One of as many turns each time is put in the other by its `inside`: any value of that one,
+the `index`, say. What is wired from both is in the inner: a node for each turn of each, `cell [2] [1]`, and
 `TurnsOf("cell")` lists every one of the innermost. A Previous is the inner's turn before; an Element of a node of the
 inner takes the last turn of the outer and the inner's turn its `index` says. A node wired from two loops neither in the
 other is an error.
+
+A Repeat goes through a list with it wired to `over`: a turn for each thing in it, which is its `item`. A **Zip** goes
+through up to four together, `a` to `d`, giving the turn's thing of each by the same name, for as many turns as the
+shortest has things. See [Lists](#lists).
 
 - **Previous** is what a node of the loop (`of`, by id) made the turn before. On the first turn it is the node
   `first` names.
@@ -478,6 +493,72 @@ editor's scene view. And a pipeline whose shaders declare the specialization con
 its material to show in place of its lit colour (`kgraph::ShaderDebugChannel`) — unless its node gives it.
 `Runtime::WithoutShaderDebugView()` lists the graphics pipelines whose shaders do not. Each of the three is taken
 up at the start of the next frame, building again only what it changes.
+
+### Lists
+
+A list holds things in order, each a value — a number, a matrix, a struct —, a resource — an image, a view, a buffer —, or
+another list. It goes on a wire like any value.
+
+| Node | What it does |
+|---|---|
+| **Collect** | Everything a loop gave, as one list, `items`, with its `count`: of a ForEach (or a Grid, a ForEachItem), what is worked out once an element; of a Repeat or a Zip, what is there once a turn. It is outside that loop — in the one that loop is in, if any. Its `out` is the numbers alone, one after another: what a PointShadows' `lights` takes. |
+| **Group** | A list, `size` things at a time: a list of lists. The last has what is left over. |
+| **Flatten** | A list of lists as one list. |
+| **List** | The things wired to its `item[n]`; or, with `of` Float, Int, Bool, Vec2, Vec3 or Vec4, typed on it, a row each, any of them wired instead. The last row is the next one, in the list once it is set. |
+| **Item** | One thing of a list, by `index`: the last, when not given. An `index` the world changes — a component's field — chooses again as it does, of images too (as a Switch does): what is made of the one chosen is then made again. |
+| **ScriptFunction** | One that takes or returns an array (`Mat4[]`) takes or gives a list. |
+
+There are two ways through one. **ForEachItem** is for values: its `item` is each thing, one at a time, what is wired from it is
+worked out once for each, and a BufferBuilder wired from that holds an element for each, however many. **Repeat** `over` it,
+and **Zip**, are for nodes: a view, a pipeline, a pass for each thing, up to 256.
+
+A loop of values goes in another loop, and a Collect gathers the innermost its value follows, a list for each element of the
+one around it:
+
+```json
+{ "id": "lamps", "type": "ForEach", "inputs": { "component": "PointLight" } },
+{ "id": "direction", "type": "ForEachItem", "inputs": { "list": { "$link": ["directions", "out"] } } },
+{ "id": "target", "type": "Add", "inputs": { "a": { "$link": ["lamps", "worldPosition"] }, "b": { "$link": ["direction", "item"] } } },
+{ "id": "view", "type": "View", "inputs": { "position": { "$link": ["lamps", "worldPosition"] }, "target": { "$link": ["target", "out"] } } },
+{ "id": "faces", "type": "Collect", "inputs": { "value": { "$link": ["view", "out"] } } },
+{ "id": "lights", "type": "Collect", "inputs": { "value": { "$link": ["faces", "items"] } } }
+```
+
+With six `directions`, `faces` is a light's six views, once for each light, and `lights` every light's: a list of lists of six,
+which a Flatten makes one list of them all. A list wired whole into an Add is no loop: it is the ForEachItem that goes through
+it. A ForEachItem or a Grid wired together with a ForEach is inside it; one that goes through a list another loop gives is
+inside that one; of two that have nothing to do with each other, any value of the outer is wired to the other's `inside`. A
+buffer has an element for each element of one loop: of a loop in a loop, Collect twice, Flatten, and go through that.
+
+The shadow cubes of any number of point lights, as lists — every light's six cameras, an image with a layer for each, and a
+cube of each six layers:
+
+```json
+{ "id": "lamps", "type": "ForEach", "inputs": { "component": "PointLight", "repeat": 6 } },
+{ "id": "camera", "type": "ScriptFunction", "inputs": { "function": "Lights.Face", "from": { "$link": ["lamps", "worldPosition"] },
+    "range": { "$link": ["lamps", "field.range"] }, "face": { "$link": ["lamps", "turn"] } } },
+{ "id": "cameras", "type": "Collect", "inputs": { "value": { "$link": ["camera", "out"] } } },
+{ "id": "maps", "type": "Image", "inputs": { "format": "eD32_SFLOAT", "extent.x": 1024, "extent.y": 1024,
+    "arrayLayers": { "$link": ["cameras", "count"] } } },
+
+{ "id": "lights", "type": "Group", "inputs": { "list": { "$link": ["cameras", "items"] }, "size": 6 } },
+{ "id": "light", "type": "Repeat", "inputs": { "over": { "$link": ["lights", "out"] } } },
+{ "id": "first", "type": "Multiply", "inputs": { "a": { "$link": ["light", "index"] }, "b": 6 } },
+{ "id": "cube", "type": "ImageView", "inputs": { "image": { "$link": ["maps", "out"] }, "viewType": "eCube",
+    "baseArrayLayer": { "$link": ["first", "out"] }, "arrayLayerCount": 6 } },
+{ "id": "cubes", "type": "Collect", "inputs": { "value": { "$link": ["cube", "out"] } } },
+
+{ "id": "pair", "type": "Zip", "inputs": { "a": { "$link": ["lights", "out"] }, "b": { "$link": ["cubes", "items"] } } },
+{ "id": "side", "type": "Repeat", "inputs": { "over": { "$link": ["pair", "a"] } } }
+```
+
+What is wired from `pair` is there once a light, with its cameras (`a`) and its cube (`b`); what is wired from `side` once a
+camera of it: a view of layer `pair.index * 6 + side.index`, a Framebuffer of that, a Draw. A shader that reads any light's
+cube by its number takes them all in one view of the image, `viewType` `eCubeArray` and `arrayLayerCount` the cameras'
+`count`: a `TextureCubeArray`. A light more is six layers, a cube and six draws more, the frame it comes. With no lights
+there is no such image: for a graph that is to run with none, wire the layers by way of a Max with 6.
+
+An image can be viewed as cubes when it is square, of one sample, and has six layers or more.
 
 The graph that is saved and edited has the loop as a loop. What runs has it written out, a node a turn, named
 `down [0]`, `down [1]`: `Runtime::TurnsOf("down")` lists them, and each is asked about like any node. Asked
@@ -733,10 +814,10 @@ these, which work out what is not held:
 | **Frustum** | A perspective off the middle of the picture, as glm's `frustum`: the near plane's `left`, `right`, `bottom`, `top`, and `near`, `far`. |
 | **Oblique** | A `projection` whose near plane is moved to a `plane` (a, b, c, d) as it is seen: a TransformPlane of the world's plane by the View's matrix. What is behind a mirror or under water is left out; x and y are as they were. |
 | **Paraboloid** | Half of all round a point, for a dual-paraboloid map. No matrix can bend a picture so: it gives a shader `params` (near, far, 1 / (far - near), 1 for the front or -1 for the back), and the `turn` that faces a view that half: a MatrixMultiply of it and the View's matrix. |
-| **CubeFace** | One `face` (0 to 5) of a cube round a point: its `direction` (+x, -x, +y, -y, +z, -z) and its `up`, as a cube map's layers have them. |
+| **CubeFace** | One `face` (0 to 5) of a cube round a point: its `direction` (+x, -x, +y, -y, +z, -z) and its `up`, as a cube map's layers have them — and, seen from `position`, from `near` to `far`, its camera: `view`, `projection` and `viewProjection`. What is drawn with that into the face's layer is where a `TextureCube` finds it; a cube map's faces are mirrored, so a triangle's front is its back there. |
 | **ColorConvert** | A colour as picked (`eSrgb`, or `eGamma22` as the power 2.2), in the linear terms light adds up in — or any of the other ways it says: see [Node types](#node-types). |
 | **Jitter** | A place within a pixel for each `frame` (a Time's), of a Halton (2, 3) sequence `phases` long (8): `pixels` (-0.5 to 0.5 each way), `clip` (2 * pixels / `size`), and `jittered`, a `projection` moved by it in clip space — what a temporal antialiasing draws with. |
-| **Collect** | `out`: a value worked out once an element of a ForEach, every element's one after another, as one list; `count`. |
+| **Collect** | `out`: a value worked out once an element of a ForEach, every element's one after another, as one list; `items`: each as it is, a list of them ([Lists](#lists)); `count`. |
 | **ShadowCascades** | A light's shadow maps, fitted to what a camera sees: `matrices` (four, one after another), `splits` (how far from the camera each reaches), `worldTexel`, `tileTexel`, `direction`. Inputs: the camera's `view` and `projection` (where its near and far planes are is read from it), `direction` (the way the light travels: a DirectionalLight's entity's `forward`), `resolution` of one cascade, `distance`, `lambda`, and `boundsMin` and `boundsMax` of what casts. |
 | **PointShadows** | See [Lights' shadows](#lights-shadows-and-passes-that-need-not-run-every-frame). |
 | **SpotShadows** | The same for spots: a map each. See there. |
@@ -951,6 +1032,35 @@ it has room for that many: of a ForEach's elements, the first that many; with no
 
 is a camera's block — of the View and the Perspective of [The scene](#the-scene) — and the spots' array, an element
 a spot. The editor's inspector edits a layout a line a field.
+
+### A grid's elements
+
+A **Grid** is a loop of values alone: `countX` by `countY` by `countZ` elements, each its `x`, `y` and `z` (from 0) and its
+`index`, `x + countX * (y + countY * z)`, with no entity each. A count of 1, as `countY` and `countZ` start, is a way it
+does not go: a line is `countX` alone, a field on the ground `countX` and `countZ`, a block all three. What is wired from it is worked out once an element, as from a ForEach, a function's call too, and a
+BufferBuilder wired from that holds an element for each: many of one mesh, each placed by nodes.
+
+```json
+{ "id": "cells", "type": "Grid", "inputs": { "countX": 100, "countZ": 100 } },
+{ "id": "blade", "type": "ScriptFunction", "inputs": { "function": "Field.BladeMatrix",
+    "x": { "$link": ["cells", "x"] }, "z": { "$link": ["cells", "z"] }, "index": { "$link": ["cells", "index"] } } },
+{ "id": "matrices", "type": "BufferBuilder", "inputs": { "layout": [ { "name": "model", "type": "eMat4" } ],
+    "field.model": { "$link": ["blade", "out"] } } },
+{ "id": "object", "type": "Entity", "inputs": { "component": "Mesh", "entity": "Blade" } },
+{ "id": "draw", "type": "Draw", "inputs": { "pipeline": { "$link": ["grass", "out"] }, "mesh": { "$link": ["object", "field.mesh"] },
+    "param.matrices": { "$link": ["matrices", "out"] }, "instances": { "$link": ["matrices", "count"] } } }
+```
+
+`Field.BladeMatrix` is a function of one of the project's scripts, given the element's numbers and returning a `Mat4`
+([Functions for the graph](scripts.md#functions-for-the-graph)); a Function made of nodes — a Vec3 of `x` and `z`, a
+RandomUniform with `index` for its `seed`, a MatrixCompose — does as well. The vertex shader reads `StructuredBuffer<float4x4> matrices` at its `SV_InstanceID`, and places a vertex
+with `mul(v, matrices[index])`. With no elements, nothing is drawn.
+
+They are worked out on the CPU, and again only when what they are worked out from changes: a hundred thousand matrices,
+each turned at random, take about 0.2 s once, and a frame after that nothing
+(`ScaleTest.AGridsMatricesAreWorkedOutOnceAndThenLeft`, Release). So what changes every frame, a Time, is given to the
+shader rather than wired into them. For more, or to have them culled, see
+[Many of one mesh, on the GPU](#many-of-one-mesh-on-the-gpu).
 
 ### A component's buffer
 
@@ -1689,5 +1799,5 @@ Dispatch that writes them, and a wired image that some entity also holds is orde
   number is not zero: its target is not cleared, and stays as it was drawn last. Wired from one number, or true or
   false, it is that for every turn: an editor's ids are drawn only while something is picked (a **Selected**'s
   `present`) or a pick is asked of the frame (its `picking`).
-- A **Repeat** has up to 256 turns.
+- A **Repeat** has up to 256 turns, a **Grid** up to 1,048,576 elements.
 

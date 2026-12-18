@@ -10,6 +10,9 @@
     <Reference Include="Koral">
       <HintPath>$(KoralDotnet)/Koral.dll</HintPath>
     </Reference>
+    <Reference Include="Koral.UI">
+      <HintPath>$(KoralDotnet)/Koral.UI.dll</HintPath>
+    </Reference>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
   </ItemGroup>
   <Target Name="RequireKoralSdk" BeforeTargets="ResolveReferences" Condition="!Exists('$(KoralDotnet)/Koral.dll')">

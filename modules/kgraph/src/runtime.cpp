@@ -505,6 +505,13 @@ namespace kgraph
         _impl->currentById.clear();
         _running = std::move(expansion.graph);
         _impl->Evaluate(_running);
+        // A loop wired from what this worked out — a list of another loop's, how many there are — has its turns at once, and
+        // what is made of those the next: a few times round, in place of a frame each.
+        if (_impl->writingAgain < 8 && _impl->Recount()) {
+            ++_impl->writingAgain;
+            Run();
+            --_impl->writingAgain;
+        }
     }
 
     void Runtime::Retire(std::shared_ptr<Resource> resource)
@@ -559,9 +566,10 @@ namespace kgraph
         _impl->Watch();
         WriteBack();
         _impl->EachFrame();
+        // A loop whose count is wired, and what it is wired from gives another now: written out again with that many turns —
+        // and with it what else is to be made again, which, made first, would want turns there are no more.
+        if (_impl->Recount()) { _impl->stale = false; Run(); return; }
         if (std::exchange(_impl->stale, false)) { _impl->Evaluate(_running); return; }
-        // A loop whose count is wired, and what it is wired from gives another now: written out again with that many turns.
-        if (_impl->Recount()) { Run(); return; }
         if (_impl->PrepareAll()) _impl->Resolve();
     }
 
@@ -907,7 +915,7 @@ namespace kgraph
         // A Repeat is a count and nothing more: there is nothing of it to fail once it is one.
         static const NodeStatus counted { true, {}, 1 };
         const Node* node = _graph.Find(id);
-        return node && node->type == "Repeat" ? &counted : nullptr;
+        return node && IsRepeat(node->type) ? &counted : nullptr;
     }
 
     bool Runtime::Ok() const
@@ -950,6 +958,14 @@ namespace kgraph
                                                                            in.empty() ? std::string("nothing") : in, out.empty() ? std::string("nothing") : out),
                                 { { "script", Value(script.name) } } });
         }
+        // A ScriptFunction node of each of its GraphFunctions' functions: what it is given, and what it returns.
+        for (const auto& function : ScriptFunctions()) {
+            std::string in;
+            for (const auto& parameter : function.parameters) in += std::format("{}{} ({})", in.empty() ? "" : ", ", parameter.name, parameter.type);
+            presets.push_back({ function.name, "ScriptFunction", {}, std::format("What the script's function {} returns, a {}: of {}.", function.name, function.result,
+                                                                                in.empty() ? std::string("nothing") : in),
+                                { { "function", Value(function.name) } } });
+        }
         const kecs::World* world = _impl->world;
         if (!world) { std::ranges::sort(presets, {}, &Preset::name); return presets; }
         // Every component of the world, as a ForEach of it: its buffer is one ComponentBuffer node, told which.
@@ -980,13 +996,26 @@ namespace kgraph
             std::set<std::string> sources;
             std::vector<std::string> chain;
             std::map<std::string, bool> seen;
-            if (!_impl->Follows(std::string(id), sources, chain, seen) || sources.size() != 1) return {};
-            source = *sources.begin();
+            if (!_impl->Follows(std::string(id), sources, chain, seen)) return {};
+            source = _impl->InnermostOf(sources);
         }
         // One that chooses one of them is no loop.
         if (const Node* each = _impl->current && !source.empty() ? _impl->CurrentNode(source) : nullptr)
             if (each->type == "Entity") return {};
         return source;
+    }
+
+    std::string Runtime::LoopAround(const std::string_view id) const
+    {
+        const std::string loop(id);
+        std::set<std::string> around = _impl->current ? _impl->LoopsAround(loop) : std::set<std::string> {};
+        // And those that what it gives is gathered in: a list gone through in a loop of entities.
+        if (_impl->current)
+            for (const Node& node : _impl->current->nodes)
+                if (node.type == "Collect")
+                    if (const auto& gathering = _impl->GatheringOf(node); gathering.source == loop) around.insert(gathering.loops.begin(), gathering.loops.end());
+        around.erase(loop);
+        return _impl->InnermostOf(around);
     }
 
     std::shared_ptr<Resource> Runtime::ResourceOf(const std::string_view id, const std::string_view given) const
@@ -1183,6 +1212,41 @@ namespace kgraph
             for (const auto& field : script.fields) script.size = std::max(script.size, field.offset + field.size);
         at.script = std::move(script);
         at.generation = ++_impl->scriptsVersion;
+    }
+
+    std::size_t ScriptFunction::WidthOf(const std::string_view type)
+    {
+        const std::string_view one = IsList(type) ? type.substr(0, type.size() - 2) : type;
+        if (one == "Mat4") return 16;
+        const Shape shape = ShapeNamed(one);
+        return shape.Known() ? shape.components : 0;
+    }
+
+    void Runtime::SetScriptFunction(ScriptFunction function)
+    {
+        Impl::FunctionScripted& at = _impl->scriptFunctions[function.name];
+        at = {};
+        for (const auto& parameter : function.parameters) at.widths.push_back(ScriptFunction::WidthOf(parameter.type));
+        at.returned = ScriptFunction::WidthOf(function.result);
+        at.function = std::move(function);
+        at.generation = ++_impl->scriptsVersion;    // as a resource script set again: what names it is worked out again
+    }
+
+    void Runtime::RemoveScriptFunction(const std::string_view name)
+    {
+        if (const auto it = _impl->scriptFunctions.find(name); it != _impl->scriptFunctions.end()) {
+            _impl->scriptFunctions.erase(it);
+            ++_impl->scriptsVersion;
+        }
+    }
+
+    std::vector<ScriptFunction> Runtime::ScriptFunctions() const
+    {
+        const Impl* from = _impl.get();
+        while (from->source) from = from->source;
+        std::vector<ScriptFunction> out;
+        for (const auto& at : from->scriptFunctions | std::views::values) out.push_back(at.function);
+        return out;
     }
 
     void Runtime::SetCondition(Condition condition)

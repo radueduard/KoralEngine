@@ -77,7 +77,7 @@ namespace kgraph
             const bool part = name.size() > 2 && name[name.size() - 2] == '.' && std::string_view("xyzw").find(name.back()) != std::string_view::npos;
             const std::string_view whole = part ? name.substr(0, name.size() - 2) : name;
             // A count, an index, a level or a layer: whole, whatever node it is of.
-            static const std::set<std::string_view> whole_ { "count", "index", "face", "which", "repeat", "most", "each", "resolution", "mip", "layer", "layers",
+            static const std::set<std::string_view> whole_ { "count", "countX", "countY", "countZ", "index", "face", "which", "repeat", "most", "each", "resolution", "mip", "layer", "layers",
                                                              "sourceMip", "destinationMip", "sourceLayer", "destinationLayer", "vertexCount", "firstVertex",
                                                              "vertexOffset", "instances", "firstInstance", "drawCount", "stride", "cullIndex", "tasks",
                                                              "groups", "groupSize", "size", "bytes", "offset", "range", "sourceOffset", "destinationOffset",
@@ -104,7 +104,7 @@ namespace kgraph
                 { { "Mesh", "vertexBuffer.binding" }, { none, 31.f } },
                 { { "Framebuffer", "depthStencil.depth" }, { none, 1.f } }, { { "Framebuffer", "depthStencil.stencil" }, { none, 255.f } },
                 // How many times, and which of them.
-                { { "Repeat", "count" }, { 1.f, 256.f } }, { { "ForEach", "repeat" }, { 1.f, 256.f } },
+                { { "Repeat", "count" }, { 1.f, 256.f } }, { { "Group", "size" }, { 1.f, any } }, { { "Item", "index" }, { none, any } }, { { "Grid", "countX" }, { none, any, log } }, { { "Grid", "countY" }, { none, any, log } }, { { "Grid", "countZ" }, { none, any, log } }, { { "ForEach", "repeat" }, { 1.f, 256.f } },
                 { { "Element", "index" }, { none, any } }, { { "Switch", "index" }, { none, any } }, { { "CubeFace", "face" }, { none, 5.f } },
                 { { "PointShadows", "most" }, { 1.f, any } }, { { "PointShadows", "each" }, { none, any } }, { { "PointShadows", "near" }, { 0.001f, any, log } },
                 { { "SpotShadows", "most" }, { 1.f, any } }, { { "SpotShadows", "each" }, { none, any } }, { { "SpotShadows", "near" }, { 0.001f, any, log } },
@@ -430,15 +430,19 @@ namespace kgraph
                 { "Oblique", "near plane clip mirror water reflection portal projection" },
                 { "Paraboloid", "dual paraboloid hemisphere environment shadow point light projection" },
                 { "CubeFace", "cube map face direction point light shadow environment probe six" },
-                { "Collect", "gather list array all elements foreach values" },
+                { "Collect", "gather list array all elements foreach values images views turns" },
+                { "Zip", "loop for each pair together lists several parallel" }, { "ForEachItem", "loop for each list array items elements values" },
+                { "List", "array several vector make" }, { "Item", "index list array at pick element nth" }, { "Group", "chunk batch split list by six several partition" },
+                { "Flatten", "join concatenate lists one nested" },
                 { "Bundle", "bundle struct record make pack group named values camera" }, { "Unbundle", "unbundle split unpack struct members fields" },
                 { "ShadowCascades", "csm cascaded shadow map sun directional light matrices" },
                 { "PointShadows", "cube map omnidirectional shadow point light lamp six faces matrices" },
                 { "SpotShadows", "spot spotlight cone shadow map matrices torch flashlight" },
                 { "ImageFile", "texture picture png jpg hdr environment map load import asset" },
                 { "Script", "fill init initial data cpu generate noise table lut bytes texels code" },
+                { "ScriptFunction", "script code function call kotlin csharp custom math expression formula method compute matrix" },
                 { "ScriptPass", "script code record commands dispatch loop kotlin csharp custom pass" },
-                { "Repeat", "loop for each times iterate count mip chain" }, { "Previous", "loop last turn before feedback chain" },
+                { "Repeat", "loop for each times iterate count mip chain" }, { "Grid", "grid loop indices index cells rows columns instances scatter grass field x y z line lattice volume voxels 1d 2d 3d" }, { "Previous", "loop last turn before feedback chain" },
                 { "Element", "loop index pick one turn result" }, { "Note", "comment text label remark annotate" }, { "Switch", "branch choose select if either option toggle" }, { "DebugView", "debug view visualize visualise buffer inspect scene view editor heat" },
                 { "ShaderBuffer", "ssbo struct storage structured uniform constant buffer map fields entities array lights" },
                 { "Append", "join concatenate vec4 combine" }, { "Slice", "part range sub list some numbers matrix of several cascade" }, { "MatrixMultiply", "mat4 transform compose" }, { "MatrixInverse", "mat4 invert" }, { "Pick", "select click id entity mouse read back" },
@@ -489,7 +493,7 @@ namespace kgraph
                 // What is made.
                 { "Image", "image" }, { "ImageView", "crop" }, { "Buffer", "storage" }, { "BufferView", "view_list" }, { "Sampler", "texture" },
                 { "Framebuffer", "layers" }, { "Mesh", "category" }, { "Shader", "code" }, { "AccelerationStructure", "account_tree" },
-                { "Primitive", "view_in_ar" }, { "ImageFile", "insert_photo" }, { "Script", "code" }, { "ScriptPass", "terminal" }, { "Screen", "monitor" }, { "ScreenFramebuffer", "desktop_windows" }, { "Reference", "link" },
+                { "Primitive", "view_in_ar" }, { "ImageFile", "insert_photo" }, { "Script", "code" }, { "ScriptPass", "terminal" }, { "ScriptFunction", "data_object" }, { "Screen", "monitor" }, { "ScreenFramebuffer", "desktop_windows" }, { "Reference", "link" },
                 { "VertexLayout", "reorder" }, { "ShaderBuffer", "table_chart" }, { "BufferBuilder", "view_module" }, { "RenderTarget", "wallpaper" }, { "ComponentBuffer", "dataset" }, { "MeshPack", "inventory_2" }, { "Meshlets", "grid_view" }, { "RayScene", "flare" }, { "Function", "functions" }, { "FunctionInput", "login" }, { "FunctionOutput", "logout" }, { "IndirectDraws", "format_list_numbered" },
                 { "ComputePipeline", "memory" }, { "GraphicsPipeline", "brush" }, { "RayTracingPipeline", "flare" },
                 // What is run.
@@ -514,7 +518,8 @@ namespace kgraph
                 { "Entities", "public" }, { "Filter", "filter_alt" }, { "ForEach", "loop" }, { "Entity", "place" }, 
                 { "Selected", "near_me" }, { "FixedStep", "timer" }, { "Time", "schedule" }, { "WriteBack", "move_down" }, { "Collect", "collections" }, { "SceneBounds", "fit_screen" }, { "WriteComponent", "edit" }, { "Bundle", "inventory_2" }, { "Unbundle", "unarchive" },
                 // What is done more than once, and one of several ways.
-                { "Repeat", "repeat" }, { "Previous", "skip_previous" }, { "Element", "format_list_numbered" }, { "Switch", "call_split" }, { "DebugView", "visibility" },
+                { "Repeat", "repeat" }, { "Zip", "join_inner" }, { "ForEachItem", "format_list_bulleted" }, { "List", "list" }, { "Item", "format_list_numbered" },
+                { "Group", "view_module" }, { "Flatten", "playlist_add" }, { "Grid", "grid_on" }, { "Previous", "skip_previous" }, { "Element", "format_list_numbered" }, { "Switch", "call_split" }, { "DebugView", "visibility" },
                 { "Note", "sticky_note_2" },
             };
             if (const auto it = icons.find(type); it != icons.end()) return std::string(it->second);
@@ -814,11 +819,17 @@ namespace kgraph
                                   "Half of all there is round a point, in one picture: two of them, front and back, are a dual-paraboloid map. A paraboloid is no matrix — the "
                                   "vertex shader bends what it draws, from a view and `params` — so this gives what that takes.", nullptr });
                 types.back().inputs[2].initial = Value("eFront");
-                types.push_back({ "CubeFace", "Cameras", { number("face", "Which face, from 0: towards +x, -x, +y, -y, +z, -z, as a cube map's layers are.", 0) },
+                types.push_back({ "CubeFace", "Cameras", { number("face", "Which face, from 0: towards +x, -x, +y, -y, +z, -z, as a cube map's layers are.", 0),
+                                                           in("position", "vector", "Where the cube is seen from."),
+                                                           number("near", "How near it starts.", 0.1), number("far", "How far it sees.", 100) },
                                   { { "direction", PortKind::eValue, "vector", false, "The way the face looks.", nullptr },
-                                    { "up", PortKind::eValue, "vector", false, "Up, as the face is seen.", nullptr } },
-                                  "One face of a cube round a point, as a cube map has it: a View's target is the point and the direction added, its up the face's up, "
-                                  "and a Perspective of 90 degrees, square, sees the face.", nullptr });
+                                    { "up", PortKind::eValue, "vector", false, "Up, as the face is seen.", nullptr },
+                                    { "view", PortKind::eValue, "matrix", false, "The view from the position towards the face.", nullptr },
+                                    { "projection", PortKind::eValue, "matrix", false, "A square quarter turn, mirrored as a cube map's layers are.", nullptr },
+                                    { "viewProjection", PortKind::eValue, "matrix", false, "The two as one: what is drawn with it into the face's layer is where a cube view finds it.", nullptr } },
+                                  "The camera of one face of a cube round a point, as a cube map has it: what is drawn with its viewProjection into the face's layer is seen "
+                                  "in that direction by a shader's TextureCube. It is mirrored, as a cube map is, so a triangle's front is its back there.", nullptr });
+                types.back().inputs[1].optional = true;
 
                 Port direction { "direction", PortKind::eValue, "vector", false, "The way the light travels: a directional light's entity's `forward`.", nullptr };
                 types.push_back({ "ShadowCascades", "Cameras",
@@ -1266,24 +1277,101 @@ namespace kgraph
                                     given("first", "bool", "True on the first turn."), given("last", "bool", "True on the last turn.") },
                                   "A loop: every node wired from it, straight or through other nodes, is there once for each turn — a view of each level of an image, "
                                   "a pass for each — and what it takes from here is that turn's number.", nullptr });
+                {
+                    Port& turns = types.back().inputs.front();
+                    turns.doc = "How many turns: a whole number, given here or wired. Not looked at with `over` wired.";
+                    const auto listed = [](std::string name, std::string doc) {
+                        Port port { std::move(name), PortKind::eResource, "Anything", false, std::move(doc), nullptr };
+                        port.optional = true;
+                        return port;
+                    };
+                    types.back().inputs.push_back(listed("over", "A list it goes through, a turn for each thing in it: a Collect's `items`, a Group's, a script's function's. Up to 256."));
+                    types.back().inputs.push_back(given("inside", "value", "Any value of another loop of nodes: this one is then in it, there with all its turns on each of that one's."));
+                    types.back().outputs.insert(types.back().outputs.begin() + 1, listed("item", "Of `over`, the thing that is this turn's: a value, an image, a list."));
+                    // Several lists at once, a thing of each a turn.
+                    std::vector<Port> lists, things;
+                    for (const char* name : { "a", "b", "c", "d" }) {
+                        lists.push_back(listed(name, "A list: of values, images, buffers, or of lists."));
+                        things.push_back(listed(name, std::format("The thing of `{}` that is this turn's.", name)));
+                        lists.back().optional = things.back().optional = name[0] > 'b';
+                    }
+                    lists.push_back(given("inside", "value", "Any value of another loop of nodes: this one is then in it, there with all its turns on each of that one's."));
+                    things.push_back({ "index", PortKind::eValue, "number", false, "The turn's number, from 0.", nullptr });
+                    for (auto& more : { given("reverse", "number", "The turn's number counted from the last."), given("count", "number", "How many turns there are: as many as the shortest list has things."),
+                                        given("first", "bool", "True on the first turn."), given("last", "bool", "True on the last turn.") }) things.push_back(more);
+                    types.push_back({ "Zip", "Flow", std::move(lists), std::move(things),
+                                      "A loop through several lists together — each light's cameras, and the view of the image they are drawn into: as a Repeat `over` one, every node wired from it "
+                                      "is there once a turn, and takes each list's thing of that turn. It has as many turns as the shortest list has things.", nullptr });
+                    const auto list = [](std::string doc) { return Port { "list", PortKind::eResource, "Anything", false, std::move(doc), nullptr }; };
+                    const auto many = [&](std::string doc) { return Port { "out", PortKind::eResource, "Anything", false, std::move(doc), nullptr }; };
+                    types.push_back({ "ForEachItem", "Flow", { list("The list it goes through: of values alone. A Collect's `items`, a Group's, a script's function's."),
+                                        given("inside", "value", "Any value of another loop: this one is then gone through whole for each element of that one. In a ForEach, or of a list that loop gives, it is so without.") },
+                                      { { "item", PortKind::eValue, "value", false, "The thing: a number, a vector, a matrix, a struct, a list.", nullptr },
+                                        { "index", PortKind::eValue, "number", false, "Which it is, from 0.", nullptr }, given("count", "number", "How many there are.") },
+                                      "Every thing in a list of values, one at a time, as a ForEach is every entity: what is wired from it is worked out once for each, and a BufferBuilder wired from that "
+                                      "holds an element for each. It makes no node a turn, so a list may be long; for a pass or a view for each, a Repeat `over` the list.", nullptr });
+                    Port of { "of", PortKind::eValue, "string", false, "What its things are: numbers or vectors, typed on the node or wired; or anything, wired.", nullptr };
+                    of.choices = { "Anything", "Float", "Int", "Bool", "Vec2", "Vec3", "Vec4" };
+                    of.initial = Value("Anything");
+                    of.optional = true;
+                    of.place = Placement::eNode;
+                    types.push_back({ "List", "Flow", { std::move(of), { "item[]", PortKind::eResource, "Anything", true, "A thing in it: a value, an image, another list.", nullptr } },
+                                      { many("The list."), given("count", "number", "How many things are in it.") },
+                                      "A list of the things wired to it or typed on it, in order: vectors, when `of` says so.", nullptr });
+                    types.push_back({ "Item", "Flow", { list("The list."), given("index", "number", "Which thing, from 0: the last, when not given.") },
+                                      { many("The thing there: a value, an image, a list.") }, "One thing of a list, by number.", nullptr });
+                    Port size { "size", PortKind::eValue, "number", false, "How many things go in each.", nullptr };
+                    size.initial = Value(6);
+                    types.push_back({ "Group", "Flow", { list("The list."), std::move(size) },
+                                      { many("The groups: a list of lists."), { "count", PortKind::eValue, "number", false, "How many groups there are.", nullptr } },
+                                      "A list in groups of so many, one after another: the cameras of every light, six at a time. The last has what is left over.", nullptr });
+                    types.push_back({ "Flatten", "Flow", { list("A list of lists.") },
+                                      { many("The things in them, one after another, as one list."), { "count", PortKind::eValue, "number", false, "How many there are.", nullptr } },
+                                      "Lists in a list, as one: what each light's function gave, its six cameras, as every light's.", nullptr });
+                }
+                // A loop of values alone: no node a turn, as a Repeat's, and no entity an element, as a ForEach's.
+                Port across { "countX", PortKind::eValue, "number", false, "How many elements along x: a whole number.", nullptr };
+                Port up { "countY", PortKind::eValue, "number", false, "How many elements along y: a whole number. 1 for a line, or a grid on the ground.", nullptr };
+                Port along { "countZ", PortKind::eValue, "number", false, "How many elements along z: a whole number. 1 for a line, or an upright grid.", nullptr };
+                across.initial = Value(10);
+                up.initial = along.initial = Value(1);
+                Port around { "inside", PortKind::eValue, "value", false, "Any value of another loop: this one is then gone through whole for each element of that one. In a ForEach it is so without.", nullptr };
+                around.optional = true;
+                types.push_back({ "Grid", "Flow", { std::move(across), std::move(up), std::move(along), std::move(around) },
+                                  { { "index", PortKind::eValue, "number", false, "Which element this is, from 0: x + countX * (y + countY * z).", nullptr },
+                                    { "x", PortKind::eValue, "number", false, "Which along x, from 0.", nullptr },
+                                    { "y", PortKind::eValue, "number", false, "Which along y, from 0.", nullptr },
+                                    { "z", PortKind::eValue, "number", false, "Which along z, from 0.", nullptr },
+                                    given("count", "number", "How many elements there are: countX * countY * countZ.") },
+                                  "The indices of a grid of one, two or three dimensions — a count of 1 is a way it does not go — an element at a time, with no entity each: what is wired from it — a function's call that works out a matrix — is worked out "
+                                  "once an element, and a BufferBuilder wired from that holds an element for each: a Draw's instances. Worked out on the CPU, and again only when "
+                                  "what it is worked out from changes; for hundreds of thousands and more, the Instances function makes them on the GPU.", nullptr });
+                types.push_back({ "ScriptFunction", "Flow", { hinted({ "function", PortKind::eValue, "string", false,
+                                      "The script's function it calls, as <Class>.<function>: one marked [GraphFunction] of a GraphFunctions class.", nullptr }, "scriptFunction") },
+                                  { given("out", "value", "What the function returned: a number, true or false, a vector or a matrix, or a list of them."),
+                                    given("count", "number", "Of one that returns a list, how many things are in it.") },
+                                  "A function written in one of the project's scripts, for what is easier said as code than as nodes: its arguments are inputs, by name, and what it "
+                                  "returns is `out`. Wired from a loop — a Grid, a ForEach — it is called once an element, as any node between is worked out, and again only when "
+                                  "what it is given changes.", nullptr });
                 Port of = hinted({ "of", PortKind::eValue, "string", false, "A node of a loop, by its id.", nullptr }, "node");
                 Port first = hinted({ "first", PortKind::eValue, "string", false, "The node it is on the first turn, when there is no turn before: by its id.", nullptr }, "node");
                 first.optional = true;
-                types.push_back({ "Previous", "Flow", { of, std::move(first) }, { ResourcePort("out", "Resource") },
+                types.push_back({ "Previous", "Flow", { of, std::move(first) }, { ResourcePort("out", "Anything") },
                                   "What a node of a loop made the turn before: how each turn carries on from the last. On the first turn it is the node 'first' names.", nullptr });
                 Port output { "output", PortKind::eValue, "string", false, "Of a function's call: which of its outputs. The first, when not given.", nullptr };
                 output.optional = true;
-                types.push_back({ "Element", "Flow", { of, given("index", "number", "Which turn, from 0: the last, when not given."), std::move(output) }, { ResourcePort("out", "Resource") },
+                types.push_back({ "Element", "Flow", { of, given("index", "number", "Which turn, from 0: the last, when not given."), std::move(output) }, { ResourcePort("out", "Anything") },
                                   "What a node of a loop made on one turn: how what a loop made is used outside it, or by another loop. Of a function's call, what one of "
                                   "its outputs is.", nullptr });
                 Port text { "text", PortKind::eValue, "string", false, "What it says.", nullptr };
                 text.initial = Value("A note.");
-                Port value { "value", PortKind::eValue, "value", false, "A value worked out once an element of a ForEach: a field of it, or what is made of one.", nullptr };
+                Port value { "value", PortKind::eResource, "Anything", false, "What is worked out once an element of a ForEach — a field of it, or what is made of one — or made once a turn of a Repeat or a Zip: a view, a buffer.", nullptr };
                 types.push_back({ "Collect", "Flow", { std::move(value) },
                                   { { "out", PortKind::eValue, "vector", false, "The value of every element, one after another, as one list of numbers.", nullptr },
-                                    given("count", "number", "How many elements there are.") },
-                                  "Every element's value at once: what is worked out once an element of a ForEach, as one list — the lights' places, for a node that "
-                                  "takes them all.", nullptr });
+                                    { "items", PortKind::eResource, "Anything", false, "Each element's, as it is — a matrix, a struct, an image — as a list of them: for a Group, a Repeat `over` it, a Zip, a script's function.", nullptr },
+                                    { "count", PortKind::eValue, "number", false, "How many elements there are.", nullptr } },
+                                  "Every element's at once: what is worked out once an element of a ForEach, or made once a turn of a Repeat or a Zip, as one list — the lights' places, for a node that "
+                                  "takes them all; every light's cameras; a view of each layer. It is in the loop that loop is in, if any: there once for all its turns.", nullptr });
                 Port names = hinted({ "names", PortKind::eValue, "list", false, "Its members' names, in order: an input of each, `field.<name>`, to wire or to give.", nullptr }, "names");
                 names.initial = Value(Value::List {});
                 Port base { "base", PortKind::eValue, "bundle", false, "Another Bundle it is made on: its members, with this one's own in place of those of the same name.", nullptr };
@@ -1298,8 +1386,8 @@ namespace kgraph
                 types.push_back({ "Note", "Flow", { std::move(text) }, {}, "Words on the graph, beside what they are about: why a pass is there, what a number means. It makes nothing.", nullptr });
                 Port index { "index", PortKind::eValue, "number", false, "Which of the options, from 0. True is 1 and false 0.", nullptr };
                 index.initial = Value(0);
-                Port option { "option[]", PortKind::eResource, "Resource", true, "One of the things it can be: a resource, or a value.", nullptr };
-                types.push_back({ "Switch", "Flow", { std::move(index), std::move(option) }, { ResourcePort("out", "Resource") },
+                Port option { "option[]", PortKind::eResource, "Anything", true, "One of the things it can be: a resource, or a value.", nullptr };
+                types.push_back({ "Switch", "Flow", { std::move(index), std::move(option) }, { ResourcePort("out", "Anything") },
                                   "One of several things wired to it, by number: a picture or another to show, a pass's way of working or another.", nullptr });
                 Port viewName { "name", PortKind::eValue, "string", false, "What an editor's scene view lists it as: \"Cluster heat\". Not given, the node's id.", nullptr };
                 viewName.optional = true;
@@ -1675,7 +1763,7 @@ namespace kgraph
                     else if (port.type == "struct" || port.type == "matrix" || port.type == "entities" || port.type == "bundle") port.place = Placement::eWire;
                     else if (lenses.contains(type.name)) port.place = Placement::eInspector;
                     else if (worked.contains(type.category) && type.name != "VertexLayout" && (small || !port.choices.empty() || type.name == "String")) port.place = Placement::eNode;
-                    else if ((type.name == "Repeat" && port.name == "count") || (type.name == "Switch" && port.name == "index")
+                    else if (((type.name == "Repeat" || type.name == "Group") && (port.name == "count" || port.name == "size")) || (type.name == "Item" && port.name == "index") || type.name == "Grid" || (type.name == "Switch" && port.name == "index")
                              || (type.name == "Clear" && port.name == "color") || (type.name == "DebugView" && port.name == "name")) port.place = Placement::eNode;
                 }
                 if (type.name == "Collect")
@@ -1747,6 +1835,8 @@ namespace kgraph
             return types;
         }
     }
+
+    bool IsRepeat(const std::string_view type) { return type == "Repeat" || type == "Zip"; }
 
     bool RunsAsync(const std::string_view type)
     {
@@ -1921,6 +2011,19 @@ namespace kgraph
         const std::string stages = type.name == "GraphicsPipeline" ? StagesOf(node) : std::string();
         for (const auto& port : type.inputs)
             if (port.mode.empty() || port.mode == stages) ports.push_back(port);
+        // A List of numbers or vectors has them typed on it, the next one free after the last; of anything, wired in.
+        if (type.name == "List")
+            if (const auto of = node.inputs.find("of"); of != node.inputs.end() && of->second.value.String())
+                if (const Shape shape = ShapeNamed(*of->second.value.String()); shape.Known())
+                    for (auto& port : ports) {
+                        if (port.name != "item[]") continue;
+                        port.kind = PortKind::eValue;
+                        port.type = shape.components > 1 ? "vector" : shape.scalar == Scalar::eBool ? "bool" : "number";
+                        port.doc = std::format("A {} in it: typed here, or wired.", *of->second.value.String());
+                        port.shape = shape;
+                        port.initial = Conform(Value(0), shape);
+                        port.place = Placement::eNode;
+                    }
         // A Bundle node has an input for each of its members' names.
         if (type.name == "Bundle")
             if (const auto names = node.inputs.find("names"); names != node.inputs.end() && names->second.value.Items())

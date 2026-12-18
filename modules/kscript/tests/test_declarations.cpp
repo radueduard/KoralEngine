@@ -491,6 +491,19 @@ TEST(Declarations, AResourceScriptMakesWhatItDeclares) {
 }
 
 // A class of conditions is no component: its [Condition(N)] functions, by name, for an editor to list it among the scripts.
+TEST(Declarations, AGraphFunctionsClassIsItsFunctions) {
+    const auto csharp = kscript::Declare("public sealed class Field : GraphFunctions\n{\n    [GraphFunction]\n    public static Mat4 Blade(int x, float spacing = 1f) => default;\n"
+                                         "    private static float Half(float a) => a / 2;\n    [GraphFunction] public static float Wave(float at) => at;\n}\n", false);
+    EXPECT_TRUE(csharp.types.empty() && csharp.problems.empty()) << "no component";
+    ASSERT_EQ(csharp.functions.size(), 1u);
+    EXPECT_EQ(csharp.functions[0].name, "Field");
+    EXPECT_EQ(csharp.functions[0].functions, (std::vector<std::string> { "Blade", "Wave" })) << "only those marked";
+    const auto kotlin = kscript::Declare("object Field : GraphFunctions() {\n    @GraphFunction @JvmStatic\n    fun blade(x: Int): Mat4 = Mat4()\n}\n"
+                                         "class More : GraphFunctions() {\n    companion object {\n        @GraphFunction @JvmStatic fun wave(at: Float): Float = at\n    }\n}\n", true);
+    ASSERT_FALSE(kotlin.functions.empty());
+    EXPECT_EQ(kotlin.functions.back().functions, (std::vector<std::string> { "wave" }));
+}
+
 TEST(Declarations, AConditionsClassIsItsFunctions) {
     const auto csharp = kscript::Declare(R"(
         public sealed class MeshTests : Conditions

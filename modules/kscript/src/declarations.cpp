@@ -527,6 +527,16 @@ namespace kscript
                     out.conditions.push_back(std::move(conditions));
                     continue;
                 }
+                // A class of functions for the graph: no component either, its [GraphFunction] functions (@GraphFunction) by name.
+                if (declared.base == "GraphFunctions" && !declared.isAbstract) {
+                    static const std::regex function(R"([\[@]\s*GraphFunction\b(?:\s*\(\s*\))?\s*\]?[^(]*?\b(\w+)\s*\()");
+                    DeclaredConditions functions { declared.name, declared.path, {} };
+                    const std::string body = std::regex_replace(declared.body, std::regex(R"(@JvmStatic\b)"), "");
+                    for (auto it = std::sregex_iterator(body.begin(), body.end(), function); it != std::sregex_iterator(); ++it)
+                        functions.functions.push_back((*it)[1].str());
+                    out.functions.push_back(std::move(functions));
+                    continue;
+                }
                 // Down from its root: the chain of what it derives from, its root's first.
                 std::vector<const Class*> chain { &declared };
                 std::string root;
@@ -716,6 +726,7 @@ namespace kscript
         auto resolved = Resolve(classes);
         for (auto& type : resolved.types) out.types.push_back(std::move(type));
         for (auto& conditions : resolved.conditions) out.conditions.push_back(std::move(conditions));
+        for (auto& functions : resolved.functions) out.functions.push_back(std::move(functions));
         for (auto& problem : resolved.problems) out.problems.push_back(std::move(problem));
         return out;
     }

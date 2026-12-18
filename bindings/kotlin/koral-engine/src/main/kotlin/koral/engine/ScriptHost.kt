@@ -53,6 +53,10 @@ class ScriptHost(
     private val resources = LinkedHashMap<String, RegisteredResource>()
     private val passes = LinkedHashMap<String, RegisteredPass>()
     private val conditions = LinkedHashMap<String, RegisteredCondition>()
+    private val functions = LinkedHashMap<String, RegisteredFunction>()
+
+    /** The functions the scripts declare for the graph, by the name a ScriptFunction node gives them: `<Class>.<function>`. */
+    val functionNames: Set<String> get() = functions.keys
 
     /** The conditions the scripts declare, by the name a node's `conditions` gives them: `<Class>.<function>`. */
     val conditionNames: Set<String> get() = conditions.keys
@@ -189,7 +193,8 @@ class ScriptHost(
                 val type = next.loadClass(name)
                 if (((Setup::class.java.isAssignableFrom(type) || ResourceScript::class.java.isAssignableFrom(type) || PassScript::class.java.isAssignableFrom(type))
                      && !java.lang.reflect.Modifier.isAbstract(type.modifiers)
-                    && type.constructors.any { it.parameterCount == 0 }) || (Conditions::class.java.isAssignableFrom(type) && type != Conditions::class.java)) type else null
+                    && type.constructors.any { it.parameterCount == 0 }) || (Conditions::class.java.isAssignableFrom(type) && type != Conditions::class.java)
+                    || (GraphFunctions::class.java.isAssignableFrom(type) && type != GraphFunctions::class.java)) type else null
             }.sortedBy { it.name }
         } catch (e: LinkageError) {
             return refuse(next, "the classes could not be loaded: $e")
@@ -198,8 +203,9 @@ class ScriptHost(
         }
         // The layouts first: a property a script cannot keep changes nothing.
         val conditionTypes = types.filter { Conditions::class.java.isAssignableFrom(it) }
+        val functionTypes = types.filter { GraphFunctions::class.java.isAssignableFrom(it) }
         val layouts = try {
-            (types - conditionTypes.toSet()).map { it to ScriptLayout.of(it) }
+            (types - conditionTypes.toSet() - functionTypes.toSet()).map { it to ScriptLayout.of(it) }
         } catch (e: EngineException) {
             return refuse(next, e.message ?: "a script has a property it cannot keep")
         }
@@ -214,6 +220,8 @@ class ScriptHost(
         passes.clear()
         conditions.values.forEach { it.unregister() }
         conditions.clear()
+        functions.values.forEach { it.unregister() }
+        functions.clear()
 
         val failed = mutableListOf<String>()
         // Each @Condition function of a Conditions class — its companion's, @JvmStatic, or an object's: one the graph's
@@ -228,6 +236,19 @@ class ScriptHost(
                     condition.name in conditions -> failed += "${condition.name}: there is another of that name — a condition's function has no overloads"
                     condition.register() -> conditions[condition.name] = condition
                     else -> failed += "${condition.name}: ${Native.lastError}"
+                }
+            }
+        // Each @GraphFunction function of a GraphFunctions class: one a ScriptFunction node can call.
+        for (type in functionTypes)
+            for (method in type.declaredMethods.sortedBy { it.name }) {
+                if (method.getAnnotation(GraphFunction::class.java) == null) continue
+                val function = RegisteredFunction(world, "${type.simpleName}.${method.name}", method)
+                val problem = function.problem
+                when {
+                    problem != null -> failed += "${function.name}: $problem"
+                    function.name in functions -> failed += "${function.name}: there is another of that name — a graph's function has no overloads"
+                    function.register() -> functions[function.name] = function
+                    else -> failed += "${function.name}: ${Native.lastError}"
                 }
             }
         for ((type, layout) in layouts) {
@@ -285,6 +306,8 @@ class ScriptHost(
         passes.clear()
         conditions.values.forEach { it.unregister() }
         conditions.clear()
+        functions.values.forEach { it.unregister() }
+        functions.clear()
         loader?.let { ScriptLayout.forget(it); it.close() }
         loader = null
     }
@@ -875,6 +898,99 @@ class ScriptHost(
         }
     }
 
+    /** A GraphFunctions class's @GraphFunction function, as a ScriptFunction node calls it. */
+    internal class RegisteredFunction(private val world: World, val name: String, private val method: java.lang.reflect.Method) {
+        private val key = nextKey++
+        private val parameters = method.parameters
+        private val takes = parameters.map { it.type to (FunctionValues.of(it.type)?.second ?: 0) }
+        private val returns = FunctionValues.of(method.returnType)?.second ?: 0      // how many numbers: each, of an array
+        private var given: Arena? = null    // an array it returned: the engine reads it before the next call
+        private var list: MemorySegment = MemorySegment.NULL
+        private var complained = false
+        private var said: Arena? = null     // why the last call could not be: the engine reads it before the next
+
+        /** Why it cannot be one: what is wrong with how it is written. Null when nothing is. */
+        val problem: String? = run {
+            val can = "a number (Float, Double, Int), a Boolean, a Vec2, Vec3 or Vec4, or a Mat4, or an array of them"
+            if (!java.lang.reflect.Modifier.isStatic(method.modifiers)) return@run "a graph's function is static: in the class's companion object, @JvmStatic, or in an object, @JvmStatic"
+            if (FunctionValues.of(method.returnType) == null) return@run "it returns a ${method.returnType.simpleName}: what it returns is $can"
+            for (parameter in parameters)
+                if (FunctionValues.of(parameter.type) == null) return@run "its argument '${parameter.name}' is a ${parameter.type.simpleName}: an argument is $can"
+            null
+        }
+
+        fun register(): Boolean = Arena.ofConfined().use { a ->
+            val callbacks = a.allocate(Native.FUNCTION_CALLBACKS)
+            callbacks.setAtIndex(ADDRESS, 0, MemorySegment.ofAddress(key))
+            callbacks.setAtIndex(ADDRESS, 1, callStub)
+            val arguments = a.allocate(Native.FUNCTION_ARGUMENT, maxOf(parameters.size, 1).toLong())
+            parameters.forEachIndexed { i, parameter ->
+                val at = i * Native.FUNCTION_ARGUMENT.byteSize()
+                arguments.set(ADDRESS, at, a.allocateFrom(parameter.name))
+                arguments.set(ADDRESS, at + 8, a.allocateFrom(FunctionValues.of(parameter.type)!!.first))
+                arguments.set(ADDRESS, at + 16, MemorySegment.NULL)
+            }
+            method.isAccessible = true
+            functionsLive[key] = this
+            val ok = Native.kengine_function_register.invokeExact(world.document, a.allocateFrom(name), arguments, parameters.size.toLong(),
+                                                                  a.allocateFrom(FunctionValues.of(method.returnType)!!.first), callbacks) as Boolean
+            if (!ok) functionsLive.remove(key)
+            ok
+        }
+
+        fun unregister() {
+            Arena.ofConfined().use { a ->
+                Native.kengine_function_unregister.invokeExact(world.document, a.allocateFrom(name))
+                Unit
+            }
+            functionsLive.remove(key)
+            said?.close()
+            said = null
+            given?.close()
+            given = null
+            list = MemorySegment.NULL
+        }
+
+        fun call(numbers: MemorySegment, counts: MemorySegment, result: MemorySegment, listed: MemorySegment, listCount: MemorySegment): MemorySegment {
+            said?.close()
+            said = null
+            return try {
+                val lengths = counts.reinterpret(takes.size * 8L)
+                val length = IntArray(takes.size) { lengths.getAtIndex(JAVA_LONG, it.toLong()).toInt() }
+                val all = numbers.reinterpret(length.sum() * 8L)
+                var at = 0
+                val arguments = Array(takes.size) { i -> FunctionValues.from(all, at, takes[i].first, length[i]).also { at += length[i] } }
+                val returned = method.invoke(null, *arguments)
+                if (!method.returnType.isArray) {
+                    FunctionValues.into(returned, result.reinterpret(returns * 8L))
+                } else {
+                    // None is a list of nothing.
+                    val things = if (returned == null) 0 else java.lang.reflect.Array.getLength(returned)
+                    if (list.byteSize() < maxOf(things, 1) * returns * 8L) {
+                        given?.close()
+                        given = Arena.ofShared().also { list = it.allocate(maxOf(things, 1) * returns * 8L, 8) }
+                    }
+                    for (i in 0 until things) FunctionValues.into(java.lang.reflect.Array.get(returned!!, i), list, i * returns)
+                    listed.reinterpret(8).set(ADDRESS, 0, list)
+                    listCount.reinterpret(8).set(JAVA_LONG, 0, things.toLong() * returns)
+                }
+                MemorySegment.NULL
+            } catch (e: Throwable) {
+                val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+                // Said once, whatever the number of elements: the node says it too, of the first.
+                if (!complained) { complained = true; Log.error("[scripts] $name threw: ${cause.stackTraceToString()}") }
+                Arena.ofShared().also { said = it }.allocateFrom("it threw ${cause.javaClass.simpleName}: ${cause.message}")
+            }
+        }
+    }
+
+    internal object FunctionUpcalls {
+        // It must not throw: the caller is C.
+        @JvmStatic fun call(user: MemorySegment, given: MemorySegment, lengths: MemorySegment, count: Long, result: MemorySegment, list: MemorySegment, listCount: MemorySegment): MemorySegment =
+            try { functionsLive[user.address()]?.call(given, lengths, result, list, listCount) ?: MemorySegment.NULL }
+            catch (e: Throwable) { runCatching { Log.error("[scripts] a graph's function failed: $e") }; MemorySegment.NULL }
+    }
+
     internal object ConditionUpcalls {
         @JvmStatic fun test(user: MemorySegment, components: MemorySegment, inputs: MemorySegment): Int =
             // Must not throw: the caller is C.
@@ -957,6 +1073,10 @@ class ScriptHost(
         val recordStub: MemorySegment by lazy { passStub("record", Native.PASS_RECORD) }
         val releaseStub: MemorySegment by lazy { passStub("release", Native.PASS_RELEASE) }
         val conditionsLive = HashMap<Long, RegisteredCondition>()
+        val functionsLive = HashMap<Long, RegisteredFunction>()
+        val callStub: MemorySegment by lazy {
+            Koral.linker.upcallStub(MethodHandles.lookup().findStatic(FunctionUpcalls::class.java, "call", Native.FUNCTION_CALL.toMethodType()), Native.FUNCTION_CALL, Arena.global())
+        }
         val testStub: MemorySegment by lazy {
             Koral.linker.upcallStub(MethodHandles.lookup().findStatic(ConditionUpcalls::class.java, "test", Native.TEST.toMethodType()), Native.TEST, Arena.global())
         }

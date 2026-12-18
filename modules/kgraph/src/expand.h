@@ -20,6 +20,14 @@
 
 namespace kgraph
 {
+    /** What a loop written out takes its number of turns from: a number, or lists — as many turns as the shortest has things. */
+    struct WiredCount {
+        std::vector<Link> from;
+        bool lists = false;
+        /** @brief How many turns it is written out with before the graph has run. */
+        [[nodiscard]] int Before() const { return lists ? 0 : 1; }
+    };
+
     struct Expansion {
         Graph graph;                                                ///< What runs: no Repeat, Previous or Element in it.
         std::map<std::string, std::string, std::less<>> errors;     ///< A node of the graph as written, and why it could not be written out.
@@ -50,8 +58,8 @@ namespace kgraph
         /// A Draw `batched` that could not be, and why: it draws one at a time.
         std::map<std::string, std::string, std::less<>> unbatched;
         /// A Repeat whose count is wired, by its id as written out (`inner [2]`, of a loop in a loop): what it is wired from.
-        /// How many turns it has is what that gives once the graph has run — Expand's `counts` — and one until then.
-        std::map<std::string, Link, std::less<>> wiredCounts;
+        /// How many turns it has is what that gives once the graph has run — Expand's `counts` — and WiredCount::Before until then.
+        std::map<std::string, WiredCount, std::less<>> wiredCounts;
     };
 
     /**

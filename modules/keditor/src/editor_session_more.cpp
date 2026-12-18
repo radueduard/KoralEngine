@@ -825,6 +825,7 @@ namespace keditor
             if (asset->group == "kind") { Say(std::format("{} is a kind: nothing has one itself. Give {} one of what derives from it.", component, name), true); return false; }
             if (asset->group == "pass") { Say(std::format("{} says what a ScriptPass node's pass does: it is no component an entity has.", component), true); return false; }
             if (asset->group == "resources") { Say(std::format("{} makes resources for a Script node of it: it is no component an entity has.", component), true); return false; }
+            if (asset->group == "functions") { Say(std::format("{} holds functions a ScriptFunction node calls: it is no component an entity has.", component), true); return false; }
             if (asset->group == "conditions") { Say(std::format("{} holds conditions a ForEach or a Filter keeps entities by: it is no component an entity has.", component), true); return false; }
             if (std::ranges::contains(doc.ComponentsOf(entity), component)) { Say(std::format("{} has {} already.", name, component)); return true; }
             if (!doc.AddComponent(entity, component)) {
@@ -1160,9 +1161,9 @@ public extension {0} : IKoralMaterial {{
                    })) continue;
             std::string gives;
             for (const auto& output : runtime.OutputsOf(stood->id))
-                if (output.name == "out" && output.kind == kgraph::PortKind::eResource) gives = output.type;
+                if (output.name == "out" && (output.kind == kgraph::PortKind::eResource || wanted == "Anything")) gives = output.type;
             if (gives.empty()) continue;
-            const bool fits = wanted == "Resource" || wanted == "value" || gives == wanted || gives == "Resource" || (gives == "ImageView" && wanted == "Image");
+            const bool fits = wanted == "Anything" || gives == "Anything" || wanted == "Resource" || wanted == "value" || gives == wanted || gives == "Resource" || (gives == "ImageView" && wanted == "Image");
             if (fits) choices.push_back(other.id);
         }
         return choices;

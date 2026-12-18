@@ -950,3 +950,27 @@ TEST_F(ScaleTest, AModelOfManyVerticesArrivesInAFrameOfLittleWork) {
     EXPECT_LT(dearest, 60.0) << "the frame it arrives in makes its buffers, and lays nothing out";
     std::filesystem::remove(file);
 }
+
+// A Grid's elements are worked out on the CPU, once: what that costs, and that a frame after it costs nothing by them.
+TEST_F(ScaleTest, AGridsMatricesAreWorkedOutOnceAndThenLeft) {
+    using kgraph::Value;
+    kgraph::Runtime& runtime = *scene->runtime;
+    const int n = Count();
+    const int across = static_cast<int>(std::sqrt(static_cast<double>(n)));
+    kgraph::Graph graph;
+    graph.Add("cells", "Grid").Set("countX", across).Set("countZ", across);
+    graph.Add("at", "Vec3").Wire("x", "cells", "x").Set("y", 0).Wire("z", "cells", "z");
+    graph.Add("turn", "RandomUniform").Wire("seed", "cells", "index").Set("max", 360);
+    graph.Add("turned", "Vec3").Set("x", 0).Wire("y", "turn").Set("z", 0);
+    graph.Add("matrix", "MatrixCompose").Wire("position", "at").Wire("rotation", "turned").Set("scale", 1);
+    graph.Add("matrices", "BufferBuilder").Set("layout", Value::List { Value::Members { { "name", "model" }, { "type", "eMat4" } } }).Wire("field.model", "matrix");
+    const auto start = std::chrono::steady_clock::now();
+    runtime.Set(graph);
+    Frame();
+    const double firstMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    for (const auto& problem : runtime.Problems()) ADD_FAILURE() << problem;
+    EXPECT_EQ(runtime.ValueOf("matrices", "count"), Value(across * across));
+    const double stillMs = Median(30, [](int) {});
+    std::printf("%d matrices: made in %.1f ms, a frame after %.3f ms\n", across * across, firstMs, stillMs);
+    EXPECT_LT(stillMs, 1.0);
+}

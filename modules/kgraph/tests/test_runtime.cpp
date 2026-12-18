@@ -721,6 +721,24 @@ TEST_F(RuntimeTest, LensesAreProjectionsOfNumbers) {
     EXPECT_EQ(runtime.ValueOf("face", "direction"), Value(Value::List { 0, -1, 0 }));
     EXPECT_EQ(runtime.ValueOf("face", "up"), Value(Value::List { 0, 0, 1 }));
 
+    // Each face of a cube, from where it is: what is towards a direction is where the device reads a cube map for it.
+    for (int which = 0; which < 6; ++which) {
+        graph.Find("face")->Set("face", which).Set("position", Value::List { 2, 3, 4 });
+        runtime.Set(graph);
+        const kor::Mat4 seen = matrix("face", "viewProjection");
+        EXPECT_TRUE(same(seen, matrix("face", "projection") * matrix("face", "view")));
+        const kor::Vec3 forward[6] { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+        for (const kor::Vec3 off : { kor::Vec3(0.3f, 0.2f, 0.1f), kor::Vec3(-0.4f, 0.1f, 0.25f), kor::Vec3(0.1f, -0.5f, -0.3f) }) {
+            const kor::Vec3 r = forward[which] + off;
+            // Vulkan's table of a cube map's faces: the major axis, and how far across and down.
+            const float major = std::abs(which < 2 ? r.x : which < 4 ? r.y : r.z);
+            const float across[6] { -r.z, r.z, r.x, r.x, r.x, -r.x }, down[6] { -r.y, -r.y, r.z, -r.z, -r.y, -r.y };
+            const kor::Vec4 clip = seen * kor::Vec4(2.f + r.x * 5.f, 3.f + r.y * 5.f, 4.f + r.z * 5.f, 1.f);
+            EXPECT_NEAR(clip.x / clip.w, across[which] / major, 1e-4) << "face " << which;
+            EXPECT_NEAR(clip.y / clip.w, down[which] / major, 1e-4) << "face " << which;
+        }
+    }
+
     // What cannot be is said.
     graph.Find("glm")->Set("far", 0.25);
     graph.Find("box")->Set("left", 1).Set("right", 1);

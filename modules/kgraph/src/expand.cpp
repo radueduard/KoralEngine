@@ -667,6 +667,38 @@ namespace kgraph
                     if (const auto found = extents.find(input.link->node); found != extents.end()) input.link = Link { found->second, "out" };
     }
 
+    /** The inputs of a loop of nodes that are lists it goes through, and the output each thing of them is. */
+    static std::span<const std::pair<std::string_view, std::string_view>> ListsOf(const std::string_view type)
+    {
+        static constexpr std::array<std::pair<std::string_view, std::string_view>, 1> repeat { { { "over", "item" } } };
+        static constexpr std::array<std::pair<std::string_view, std::string_view>, 4> zip { { { "a", "a" }, { "b", "b" }, { "c", "c" }, { "d", "d" } } };
+        if (type == "Zip") return zip;
+        return repeat;
+    }
+
+    /**
+     * Whether @p node is a Collect of a loop of nodes' turns, rather than of a ForEach's elements: what it is wired is not
+     * worked out once an element of a ForEach — in a loop as it may be, a list is then each turn's own.
+     */
+    static bool GathersTurns(const Graph& in, const Node& node)
+    {
+        if (node.type != "Collect") return false;
+        const auto value = node.inputs.find("value");
+        if (value == node.inputs.end() || !value->second.link) return false;
+        std::set<std::string, std::less<>> seen;
+        const std::function<bool(const std::string&)> ofEach = [&](const std::string& id) -> bool {
+            const Node* from = in.Find(id);
+            if (!from || !seen.insert(id).second) return false;
+            if (IsEach(from->type) || from->type == "Grid" || from->type == "ForEachItem") return from->type != "Entity";
+            const NodeType* type = FindType(from->type);
+            if (!type || type->builder || from->type == "Collect" || IsRepeat(from->type)) return false;
+            if (from->type == "Reference") { const std::string* target = Text(*from, "node"); return target && ofEach(*target); }
+            if (type->category == "Passes" || type->category == "Resources" || type->category == "Scene") return false;
+            return std::ranges::any_of(from->inputs | std::views::values, [&](const Input& input) { return input.link && ofEach(input.link->node); });
+        };
+        return !ofEach(value->second.link->node);
+    }
+
     /**
      * The loops of @p in that are in no other, written out: each node of one — of a loop in it too — a node a turn, and
      * what it takes from the Repeat that turn's numbers. A loop in a loop is a Repeat of it, written out a Repeat a turn
@@ -675,7 +707,7 @@ namespace kgraph
     static bool WriteLevel(const Graph& in, std::vector<Node>& written, Expansion& out, const std::map<std::string, int, std::less<>>& counts)
     {
         std::map<std::string, const Node*, std::less<>> repeats;
-        for (const auto& node : in.nodes) if (node.type == "Repeat") repeats[node.id] = &node;
+        for (const auto& node : in.nodes) if (IsRepeat(node.type)) repeats[node.id] = &node;
         if (repeats.empty()) {
             // No loop: each node as it is — but one that could not be written out, by what came before (a Bundle, a buffer).
             for (const auto& node : in.nodes) if (!out.errors.contains(node.id)) written.push_back(node);
@@ -685,7 +717,7 @@ namespace kgraph
         // Which loop each node is in, the innermost: the Repeat it is wired from, through whatever is between — a Repeat
         // too, which is then a loop in that one. A Previous is in the loop of what it is the turn before of; an Element is
         // in none for naming a node of one, which is its use.
-        std::map<std::string, std::string, std::less<>> loopOf, parent;
+        std::map<std::string, std::string, std::less<>> loopOf, parent, gathers;      // a Collect of a loop's turns: which loop's
         std::set<std::string, std::less<>> visiting;
         const auto within = [&](std::string inner, const std::string& outer) {
             while (!inner.empty()) {
@@ -701,7 +733,7 @@ namespace kgraph
             if (!node || !visiting.insert(id).second) return {};
             std::set<std::string> loops;
             const auto through = [&](const std::string& other) {
-                if (repeats.contains(other)) loops.insert(other);
+                if (repeats.contains(other)) { (void)find(other); loops.insert(other); }      // (found first: which loop that one is in)
                 else if (std::string loop = find(other); !loop.empty()) loops.insert(std::move(loop));
             };
             for (const auto& input : node->inputs | std::views::values)
@@ -720,8 +752,14 @@ namespace kgraph
                     return loopOf[id] = std::string();
                 }
             }
+            // What gathers a loop's turns is not in that loop, but in the one that is in: there once for all of them.
+            if (!innermost.empty() && GathersTurns(in, *node)) {
+                gathers[id] = innermost;
+                const auto up = parent.find(innermost);
+                innermost = up == parent.end() ? std::string() : up->second;
+            }
             // A Repeat wired from a loop is a loop in that one.
-            if (node->type == "Repeat" && !innermost.empty()) parent[id] = innermost;
+            if (repeats.contains(id) && !innermost.empty()) parent[id] = innermost;
             return loopOf[id] = innermost;
         };
         for (const auto& node : in.nodes) (void)find(node.id);
@@ -742,12 +780,31 @@ namespace kgraph
         for (const auto& [id, node] : repeats) {
             if (parent.contains(id)) continue;
             const auto count = node->inputs.find("count");
-            if (count != node->inputs.end() && count->second.link) {
-                out.wiredCounts[id] = *count->second.link;
+            // Over lists, a turn for each thing in them: of several, as many as the shortest has.
+            WiredCount wired;
+            bool given = false;
+            for (const auto& [input, output] : ListsOf(node->type))
+                if (const auto list = node->inputs.find(std::string(input)); list != node->inputs.end()) {
+                    if (list->second.link) wired.from.push_back(*list->second.link);
+                    else if (!list->second.value.IsNull()) given = true;
+                }
+            wired.lists = !wired.from.empty();
+            if (given || (node->type == "Zip" && !wired.lists)) {
+                out.errors[id] = node->type == "Zip" ? "'a', 'b', 'c' and 'd' are the lists it goes through: wire one at least, from a Collect, a Group..."
+                                                     : "'over' is a list it goes through: wire it, from a Collect, a Group...";
+                turnsOf[id] = 0;
+                continue;
+            }
+            if (!wired.lists && count != node->inputs.end() && count->second.link) wired.from.push_back(*count->second.link);
+            if (!wired.from.empty()) {
                 const auto said = counts.find(id);
-                turnsOf[id] = said == counts.end() ? 1 : said->second;
+                turnsOf[id] = said == counts.end() ? wired.Before() : said->second;
+                const bool lists = wired.lists;
+                out.wiredCounts[id] = std::move(wired);
                 if (turnsOf[id] < 0 || turnsOf[id] > 256) {
-                    out.errors[id] = std::format("'count' is wired from what gives {}: a loop has from 0 to 256 turns", turnsOf[id]);
+                    out.errors[id] = lists ? std::string(turnsOf[id] < 0 ? "what it goes through is no list: wire one from a Collect, a Group..."
+                                                                          : "what it goes through has more than 256 things: a loop of nodes has up to 256 turns. Values alone go through a ForEachItem, however many")
+                                           : std::format("'count' is wired from what gives {}: a loop has from 0 to 256 turns", turnsOf[id]);
                     turnsOf[id] = 0;
                 }
                 continue;
@@ -762,9 +819,35 @@ namespace kgraph
         }
 
         std::vector<Node> made;
+        // What a wire from loop @p loop itself is on its turn @p turn: the turn's number, or the thing of a list that is the turn's.
+        std::vector<Node> items;
+        std::set<std::string, std::less<>> itemsMade;
+        const auto onTurn = [&](const std::string& loop, const std::string& output, const int turn) -> Input {
+            const int count = turnsOf[loop];
+            for (const auto& [input, gives] : ListsOf(repeats[loop]->type)) {
+                if (gives != output) continue;
+                const auto list = repeats[loop]->inputs.find(std::string(input));
+                if (list == repeats[loop]->inputs.end() || !list->second.link) return Input {};
+                const std::string id = TurnId(loop + "/" + output, turn);
+                if (itemsMade.insert(id).second) {
+                    Node item;
+                    item.id = id;
+                    item.type = "Item";
+                    item.pass = repeats[loop]->pass;
+                    item.x = repeats[loop]->x;
+                    item.y = repeats[loop]->y;
+                    item.inputs["list"] = list->second;
+                    item.Set("index", Value(turn));
+                    items.push_back(std::move(item));
+                }
+                return Input { {}, Link { id, "out" } };
+            }
+            return Input { output == "reverse" ? Value(count - 1 - turn) : output == "count" ? Value(count) : output == "first" ? Value(turn == 0)
+                         : output == "last" ? Value(turn == count - 1) : Value(turn), std::nullopt };
+        };
         for (const auto& node : in.nodes) {
             if (out.errors.contains(node.id)) continue;
-            if (node.type == "Repeat" && !parent.contains(node.id)) continue;      // written out now: what is wired from it has its numbers
+            if (repeats.contains(node.id) && !parent.contains(node.id)) continue;      // written out now: what is wired from it has its numbers
             const std::string root = rootOf(node.id);
             const bool innermost = !root.empty() && loopOf[node.id] == root;       // of this loop alone: its Previous, its Element, are worked out now
             const int count = root.empty() ? 1 : turnsOf[root];
@@ -777,15 +860,23 @@ namespace kgraph
                     one.id = TurnId(node.id, turn);
                     out.turns[node.id].push_back(one.id);
                 }
+                // A Collect of this loop's turns: wired from each of them.
+                if (const auto loop = gathers.find(node.id); loop != gathers.end() && !parent.contains(loop->second)) {
+                    const Link value = *one.inputs.at("value").link;
+                    one.inputs.erase("value");
+                    for (int each = 0; each < turnsOf[loop->second]; ++each)
+                        one.inputs[std::format("value[{}]", each)] = value.node == loop->second ? onTurn(loop->second, value.output, each)
+                                                                                                : Input { {}, Link { TurnId(value.node, each), value.output } };
+                    if (out.errors.contains(loop->second)) { out.errors[node.id] = std::format("'value' comes from loop '{}', which failed", loop->second); break; }
+                    made.push_back(std::move(one));
+                    continue;
+                }
                 // What it is wired to of its loop is that turn's: the Repeat's numbers as they are on it, and the other
                 // nodes of the loop — of a loop in it too — as they are on it.
                 for (auto& [name, input] : one.inputs) {
                     if (!input.link) continue;
                     if (input.link->node == root) {
-                        const std::string& output = input.link->output;
-                        const Value value = output == "reverse" ? Value(count - 1 - turn) : output == "count" ? Value(count) : output == "first" ? Value(turn == 0)
-                                          : output == "last" ? Value(turn == count - 1) : Value(turn);
-                        input = Input { value, std::nullopt };
+                        input = onTurn(root, std::string(input.link->output), turn);
                     } else if (ofTheLoop(input.link->node)) {
                         input.link->node = TurnId(input.link->node, turn);
                     }
@@ -853,6 +944,7 @@ namespace kgraph
                 made.push_back(std::move(one));
             }
         }
+        made.insert(made.end(), std::make_move_iterator(items.begin()), std::make_move_iterator(items.end()));
         // A node that could not be written out takes its turns with it.
         for (const auto& id : out.errors | std::views::keys) {
             std::erase_if(made, [&](const Node& node) { return node.id == id || node.id.starts_with(id + " ["); });
@@ -903,6 +995,22 @@ namespace kgraph
                 return !std::ranges::contains(std::array<std::string_view, 6> { "out", "entities", "count", "groups", "groupCount", "instances" }, link.output);
             // What gathers every element into one — a list of them, a buffer of them, their meshes packed — is of them all: the
             // lights' buffer a pipeline reads, a PointShadows' idle worked out of a Collect of the lights, a pack's layout.
+            // (But one of a loop of values in the entities' loop has a list for each entity.)
+            if (node->type == "Collect") {
+                std::set<std::string, std::less<>> looked;
+                const std::function<bool(const std::string&)> ofValues = [&](const std::string& id) -> bool {
+                    const Node* from = OriginOf(graph, id);
+                    if (!from || !looked.insert(from->id).second) return false;
+                    if (from->type == "ForEachItem" || from->type == "Grid") return true;
+                    if (from->type == "Collect") return false;
+                    return std::ranges::any_of(from->inputs | std::views::values, [&](const Input& input) { return input.link && ofValues(input.link->node); });
+                };
+                const auto value = node->inputs.find("value");
+                if (value == node->inputs.end() || !value->second.link || !ofValues(value->second.link->node)) return false;
+                if (const auto known = eachOf.find(node->id); known != eachOf.end()) return known->second;
+                eachOf[node->id] = false;
+                return eachOf[node->id] = ofEach(*value->second.link);
+            }
             static constexpr std::array<std::string_view, 7> gathering { "Collect", "BufferBuilder", "ShaderBuffer", "MeshPack", "IndirectDraws", "Meshlets", "RayScene" };
             if (std::ranges::contains(gathering, node->type)) return false;
             if (const auto known = eachOf.find(node->id); known != eachOf.end()) return known->second;

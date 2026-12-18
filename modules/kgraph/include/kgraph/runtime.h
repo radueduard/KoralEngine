@@ -132,6 +132,34 @@ namespace kgraph
         std::function<bool(std::span<const void* const> components, std::span<const Value> parameters)> test;
     };
 
+    /**
+     * @brief A function of a script a ScriptFunction node names, in its `function`, and calls: its parameters are the node's
+     *        inputs, by name, and what it returns its `out`. Wired from a loop (a Grid, a ForEach) it is called once an
+     *        element. A script's `GraphFunctions` class declares them, `[GraphFunction]` on each. It is to read nothing but
+     *        what it is given: it is called again only when that changes.
+     */
+    struct ScriptFunction {
+        /** @brief What one of its arguments, or what it returns, is: a ShapeNamed, or "Mat4". */
+        struct Parameter {
+            std::string name;
+            std::string type;       ///< "Float", "Double", "Int", "UInt", "Bool", "Vec2" to "Vec4", "Mat4"; a list of one, "Mat4[]".
+            Value initial;          ///< What it is when the node is given nothing: null for zero, and for the identity of a Mat4.
+        };
+        std::string name;                       ///< What `function` names it by: `Field.Blade`.
+        std::vector<Parameter> parameters;
+        std::string result = "Float";           ///< The type of what it returns, as a parameter's.
+        std::string doc {};
+        /// Calls it: its arguments' numbers one after another, in order (a Mat4 its sixteen, a column after another; a list
+        /// each of its things'), how many numbers each argument is, and where the numbers of what it returns go — as many
+        /// as that is, or, of one that returns a list, none until it says. Why it could not be, when it could not; empty when it was.
+        std::function<std::string(std::span<const double> arguments, std::span<const std::size_t> lengths, std::vector<double>& result)> call;
+
+        /** @brief How many numbers @p type is: 1 for a Float, 3 for a Vec3, 16 for a Mat4, and each of a Mat4[]; 0 for no type there is. */
+        [[nodiscard]] static std::size_t WidthOf(std::string_view type);
+        /** @brief Whether @p type is a list: "Mat4[]". */
+        [[nodiscard]] static bool IsList(std::string_view type) { return type.ends_with("[]"); }
+    };
+
     /** @brief What a resource script fills: one of its resources as it was made, and its contents, to be written. */
     struct Contents {
         std::string name;               ///< The resource, as the script declares it: the field it is.
@@ -328,6 +356,8 @@ namespace kgraph
          *        elements, or a Draw or a Dispatch that draws each. Empty for a node that follows none.
          */
         [[nodiscard]] std::string EachOf(std::string_view id) const;
+        /** @brief The loop that loop @p id (a ForEachItem, a Grid) is inside, by id: gone through once for each of its elements. Empty, for one in none. */
+        [[nodiscard]] std::string LoopAround(std::string_view id) const;
         /** @brief The nodes there are for the world's components, by name: two each (see Preset). None without a world. */
         [[nodiscard]] std::vector<Preset> Presets() const;
         /**
@@ -724,6 +754,15 @@ namespace kgraph
         void SetCondition(Condition condition);
         /** @brief Forgets a condition: a node that names it says there is none. */
         void RemoveCondition(std::string_view name);
+        /**
+         * @brief Makes @p function one a ScriptFunction node can name, or puts it in the place of the one so named: each node
+         *        that names it is worked out again, and what is wired from it.
+         */
+        void SetScriptFunction(ScriptFunction function);
+        /** @brief Forgets a script function: a node that names it waits for one. */
+        void RemoveScriptFunction(std::string_view name);
+        /** @brief The script functions a ScriptFunction node can name, by name: of the runtime it follows, for one that follows another. */
+        [[nodiscard]] std::vector<ScriptFunction> ScriptFunctions() const;
         /** @brief The conditions there are: the engine's (HasAttributes) and those set, by name. */
         [[nodiscard]] std::vector<Condition> Conditions() const;
         /**

@@ -245,6 +245,16 @@ namespace keditor
                 asset.group = "conditions";
                 if (listed.insert(asset.id).second) assets.push_back(std::move(asset));
             }
+            // And its classes of functions a ScriptFunction node calls.
+            for (const auto& functions : ProjectFunctions()) {
+                Asset asset;
+                asset.kind = Asset::Kind::eScript;
+                asset.id = "script:" + functions.name;
+                asset.label = functions.name;
+                asset.file = functions.file;
+                asset.group = "functions";
+                if (listed.insert(asset.id).second) assets.push_back(std::move(asset));
+            }
             for (const auto& root : roots) files(root / "prefabs", Asset::Kind::ePrefab, "prefab:", { ".prefab" });
             for (const auto& root : roots) files(root / "functions", Asset::Kind::eFunction, "function:", { ".kfunc" });
             // The scenes it has: listed, like everything else it is made of.

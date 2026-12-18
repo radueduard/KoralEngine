@@ -475,6 +475,11 @@ TEST_F(DrawTest, ImagesAndBuffersAreCopiedInPartsAndResolved) {
     ASSERT_TRUE(scene->runtime->Ok());
     EXPECT_TRUE(Green(3, 3));
     EXPECT_TRUE(Black(28, 28));
+    // Not said, the pipeline has as many as what it draws into.
+    many.Find("triangles")->inputs.erase("multisampleState");
+    Run(many);
+    for (const auto& problem : scene->runtime->Problems()) ADD_FAILURE() << problem;
+    EXPECT_TRUE(Green(3, 3));
     many.Find("resolve")->Wire("source", "plain").Wire("destination", "canvas");
     scene->runtime->Set(many);
     EXPECT_NE(scene->runtime->Status("resolve")->error.find("one sample a pixel"), std::string::npos) << scene->runtime->Status("resolve")->error;

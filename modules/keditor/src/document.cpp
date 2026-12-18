@@ -3270,12 +3270,11 @@ namespace keditor
         // What a node of the page is called in the function: without the call's name before it, where that names none other.
         std::set<std::string> names;
         std::map<std::string, std::string> inFunction;
-        for (const auto& id : page) {
-            std::string stripped = id.starts_with(opened.prefix) ? id.substr(opened.prefix.size()) : id;
-            if (names.contains(stripped)) stripped = id;
-            names.insert(stripped);
-            inFunction[id] = stripped;
-        }
+        for (const auto& id : page)
+            if (id.starts_with(opened.prefix)) names.insert(inFunction[id] = id.substr(opened.prefix.size()));
+        // One added to the page has its name of the scene, where one of the function's may go by it: a name of its own.
+        for (const auto& id : page)
+            if (!id.starts_with(opened.prefix)) names.insert(inFunction[id] = Unique(id, [&](const std::string& n) { return names.contains(n); }));
         kgraph::Graph function;
         for (auto it = call.inputs.begin(); it != call.inputs.end();) it = it->first == "function" ? std::next(it) : call.inputs.erase(it);
         std::set<std::string> ports;

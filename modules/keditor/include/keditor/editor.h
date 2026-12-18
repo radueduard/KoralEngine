@@ -158,6 +158,8 @@ namespace keditor
         [[nodiscard]] const std::vector<kscript::ScriptType>& ProjectScriptTypes();
         /** @brief The classes of conditions the project's scripts declare, as their sources say: read with ProjectScriptTypes. */
         [[nodiscard]] const std::vector<kscript::DeclaredConditions>& ProjectConditions();
+        /** @brief Its classes of functions a ScriptFunction node calls, read with them. */
+        [[nodiscard]] const std::vector<kscript::DeclaredConditions>& ProjectFunctions();
         /** @brief One thing wrong now: what is said of it, the node it is of (when it is a node's), and whether it is only a warning. */
         struct Problem { std::string text, node; bool warning = false; };
         /**
@@ -1106,7 +1108,7 @@ namespace keditor
         /// ProjectScriptTypes, and the files (with when each was written) it was read from.
         std::vector<std::pair<std::filesystem::path, std::filesystem::file_time_type>> _scriptFiles;
         std::vector<kscript::ScriptType> _scriptTypes;
-        std::vector<kscript::DeclaredConditions> _scriptConditions;
+        std::vector<kscript::DeclaredConditions> _scriptConditions, _scriptFunctions;
         PlayScene& _play;
         GameScene* _game = nullptr;
         GameScene* _second = nullptr;

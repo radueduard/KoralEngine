@@ -11,5 +11,8 @@
     <Reference Include="Koral">
       <HintPath>$(KoralDotnet)/Koral.dll</HintPath>
     </Reference>
+    <Reference Include="Koral.UI">
+      <HintPath>$(KoralDotnet)/Koral.UI.dll</HintPath>
+    </Reference>
   </ItemGroup>
 </Project>

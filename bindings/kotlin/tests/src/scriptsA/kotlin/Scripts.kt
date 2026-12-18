@@ -8,12 +8,25 @@ import koral.engine.Setup
 import koral.engine.Script
 import koral.engine.Condition
 import koral.engine.Conditions
+import koral.engine.GraphFunction
+import koral.engine.GraphFunctions
 import koral.engine.EntityMesh
 import koral.engine.MeshLayout
 
 // A script's component, and conditions of it a Filter keeps an entity by.
 class Glow : Script() {
     var power = 0f
+}
+// Functions a ScriptFunction node of the graph calls.
+class Shapes : GraphFunctions() {
+    companion object {
+        @GraphFunction @JvmStatic
+        fun post(index: Int, spacing: Float): koral.Mat4 = koral.translation(koral.Vec3(index * spacing, 1f, 0f))
+        @GraphFunction @JvmStatic
+        fun row(count: Int, heights: FloatArray): Array<koral.Vec3> = Array(count) { koral.Vec3(it.toFloat(), heights.getOrElse(it) { 0f }, 0f) }
+        @GraphFunction @JvmStatic
+        fun moved(by: koral.Mat4, point: koral.Vec3): koral.Vec3 = koral.Vec3(by[3].x + point.x, by[3].y + point.y, by[3].z + point.z)
+    }
 }
 class GlowTests : Conditions() {
     companion object {
