@@ -35,7 +35,15 @@ namespace kgraph
         else if (kind == "eMesh" || kind == "eBuffer" || kind == "eImage" || kind == "eResource") {
             port.kind = PortKind::eResource;
             port.type = kind == "eMesh" ? "Mesh" : kind == "eBuffer" ? "Buffer" : kind == "eImage" ? "Image" : "Resource";
-        }
+        } else if (kind == "eFramebuffer" || kind == "eSampler" || kind == "eImageView") {
+            port.kind = PortKind::eResource;
+            port.type = std::string(kind.substr(1));
+        } else if (kind == "eNumber") port.type = "number";
+        else if (kind == "eBool") port.type = "bool";
+        else if (kind == "eVector") port.type = "vector";
+        else if (kind == "eMatrix") port.type = "matrix";
+        else if (kind == "eText") port.type = "string";
+        else if (kind == "eList") { port.kind = PortKind::eResource; port.type = "Anything"; }
         return port;
     }
 
@@ -92,6 +100,10 @@ namespace kgraph
                     const std::string* name = Text(call, "function");
                     const auto found = name ? given.functions.find(*name) : given.functions.end();
                     if (!name) { out.errors[call.id] = "'function' is which function it calls: one of the project's functions"; continue; }
+                    if (const auto unread = given.unreadFunctions.find(*name); unread != given.unreadFunctions.end()) {
+                        out.errors[call.id] = std::format("its function '{}' cannot be read: {}", *name, unread->second);
+                        continue;
+                    }
                     if (found == given.functions.end() || !found->second) { out.errors[call.id] = std::format("there is no function '{}' among the project's functions", *name); continue; }
                     const Graph& function = *found->second;
                     const std::string prefix = call.id + "/";
@@ -759,7 +771,14 @@ namespace kgraph
                 innermost = up == parent.end() ? std::string() : up->second;
             }
             // A Repeat wired from a loop is a loop in that one.
-            if (repeats.contains(id) && !innermost.empty()) parent[id] = innermost;
+            if (repeats.contains(id) && !innermost.empty()) {
+                // (Unless that one is in this one: a ring of loops has none to begin with.)
+                if (within(innermost, id)) {
+                    out.errors[id] = std::format("it is a loop in itself: what it is wired from goes through '{}', and that through it", innermost);
+                    return loopOf[id] = std::string();
+                }
+                parent[id] = innermost;
+            }
             return loopOf[id] = innermost;
         };
         for (const auto& node : in.nodes) (void)find(node.id);
@@ -801,17 +820,17 @@ namespace kgraph
                 turnsOf[id] = said == counts.end() ? wired.Before() : said->second;
                 const bool lists = wired.lists;
                 out.wiredCounts[id] = std::move(wired);
-                if (turnsOf[id] < 0 || turnsOf[id] > 256) {
+                if (turnsOf[id] < 0 || turnsOf[id] > MostTurns) {
                     out.errors[id] = lists ? std::string(turnsOf[id] < 0 ? "what it goes through is no list: wire one from a Collect, a Group..."
-                                                                          : "what it goes through has more than 256 things: a loop of nodes has up to 256 turns. Values alone go through a ForEachItem, however many")
-                                           : std::format("'count' is wired from what gives {}: a loop has from 0 to 256 turns", turnsOf[id]);
+                                                                          : std::format("what it goes through has more than {} things: a loop of nodes has up to as many turns. Values alone go through a ForEachItem, however many", MostTurns))
+                                           : std::format("'count' is wired from what gives {}: a loop has from 0 to {} turns", turnsOf[id], MostTurns);
                     turnsOf[id] = 0;
                 }
                 continue;
             }
             const double* turns = count == node->inputs.end() ? nullptr : count->second.value.Number();
-            if (!turns || *turns < 1 || *turns > 256 || std::floor(*turns) != *turns) {
-                out.errors[id] = "'count' is how many turns it has: a whole number from 1 to 256, or wired from what gives one";
+            if (!turns || *turns < 1 || *turns > MostTurns || std::floor(*turns) != *turns) {
+                out.errors[id] = std::format("'count' is how many turns it has: a whole number from 1 to {}, or wired from what gives one", MostTurns);
                 turnsOf[id] = 0;
             } else {
                 turnsOf[id] = static_cast<int>(*turns);
@@ -854,6 +873,10 @@ namespace kgraph
             const auto ofTheLoop = [&](const std::string& id) {
                 return !root.empty() && rootOf(id) == root && !(repeats.contains(id) && !parent.contains(id));
             };
+            if (!root.empty() && made.size() + static_cast<std::size_t>(std::max(count, 0)) > MostNodes) {
+                out.errors[node.id] = std::format("its loop, written out, is more than {} nodes: fewer turns, or a loop of values (a ForEachItem, a Grid)", MostNodes);
+                continue;
+            }
             for (int turn = 0; turn < count; ++turn) {
                 Node one = node;
                 if (!root.empty()) {
@@ -946,10 +969,14 @@ namespace kgraph
         }
         made.insert(made.end(), std::make_move_iterator(items.begin()), std::make_move_iterator(items.end()));
         // A node that could not be written out takes its turns with it.
-        for (const auto& id : out.errors | std::views::keys) {
-            std::erase_if(made, [&](const Node& node) { return node.id == id || node.id.starts_with(id + " ["); });
-            out.turns.erase(id);
-        }
+        for (const auto& id : out.errors | std::views::keys) out.turns.erase(id);
+        if (!out.errors.empty())
+            std::erase_if(made, [&](const Node& node) {
+                if (out.errors.contains(node.id)) return true;
+                for (std::size_t at = node.id.find(" ["); at != std::string::npos; at = node.id.find(" [", at + 1))
+                    if (out.errors.contains(std::string_view(node.id).substr(0, at))) return true;
+                return false;
+            });
         // A loop's turns one after another, each with every node of the loop — where its first node is among the rest:
         // so that its passes, which with nothing they use to say run in the order of the nodes, run a turn at a time
         // (count, then scan, then scatter; and then the next turn's), not each node's turns together.
@@ -959,14 +986,17 @@ namespace kgraph
         const auto take = [&](const std::string& id) {
             if (const auto it = at.find(id); it != at.end() && !taken[it->second]) { taken[it->second] = true; written.push_back(std::move(made[it->second])); }
         };
+        std::map<std::string, std::vector<const Node*>, std::less<>> members;
+        for (const auto& node : in.nodes)
+            if (std::string root = rootOf(node.id); !root.empty() && !out.errors.contains(node.id)) members[std::move(root)].push_back(&node);
         std::set<std::string> done;
         for (const auto& node : in.nodes) {
             const std::string root = rootOf(node.id);
             if (root.empty()) { take(node.id); continue; }
             if (!done.insert(root).second) continue;
-            for (int turn = 0; turn < turnsOf[root]; ++turn)
-                for (const auto& member : in.nodes)
-                    if (rootOf(member.id) == root) take(TurnId(member.id, turn));
+            const auto& its = members[root];
+            for (int turn = 0; turn < turnsOf[root] && !its.empty(); ++turn)
+                for (const Node* member : its) take(TurnId(member->id, turn));
         }
         for (std::size_t i = 0; i < made.size(); ++i) if (!taken[i]) written.push_back(std::move(made[i]));
         return true;

@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture drawn smaller made `extent` (width, height, 1) by a Lanczos filter of two lobes, kept within its neighbours so that it does not ring: what a frame drawn at a lower resolution is shown at the screen's with. `upscaled` is it, RGBA16F.",
+ "description": "Enlarges a picture to `extent` with a sharp Lanczos filter. Use it to draw the scene at a lower resolution and show it at the window's. The result, `upscaled`, is RGBA16F.",
  "tags": [
   "upscale",
   "lanczos",

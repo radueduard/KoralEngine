@@ -658,18 +658,16 @@ namespace keditor
         /** What a port carries, as the graph's view tells kinds apart: `r:Image`, `v:number`. */
         std::string WireType(const kgraph::Port& port) { return (port.kind == kgraph::PortKind::eResource ? "r:" : "v:") + port.type; }
 
-        /** Whether a wire may go from an output of kind @p from to an input of kind @p to: a resource to what takes one of its kind (a view of an image where an image goes), a value to a value. */
+        /** Whether a wire may go from an output of kind @p from to an input of kind @p to: the engine's own rule (kgraph::Misfit), so that no wire is drawn that a node would refuse. */
         bool WireFits(const std::string_view from, const std::string_view to)
         {
-            // A loop's instances fill a buffer of each instance's: a Draw's (a TraceRays', a Dispatch's) buffer, and nothing else.
-            if (from == "r:Instances" || to == "r:Instances") return from == "r:Instances" && (to == "r:Buffer" || to == "r:Resource");
-            // What holds or hands on whatever it is given — a list, a Switch, a Collect — takes a value as well as a resource, and gives either.
-            if (from == "r:Anything" || to == "r:Anything") return true;
-            if (from.substr(0, 2) != to.substr(0, 2)) return false;
-            // A Bundle goes where a Bundle is taken — or a function's edge, which takes any value — and nothing else takes one.
-            if ((from == "v:bundle") != (to == "v:bundle")) return from == "v:value" || to == "v:value";
-            if (from.starts_with("v:")) return true;
-            return from == to || from == "r:Resource" || to == "r:Resource" || (from == "r:ImageView" && to == "r:Image");
+            const auto port = [](const std::string_view kind) {
+                kgraph::Port of;
+                of.kind = kind.starts_with("r:") ? kgraph::PortKind::eResource : kgraph::PortKind::eValue;
+                of.type = std::string(kind.substr(std::min<std::size_t>(2, kind.size())));
+                return of;
+            };
+            return kgraph::Misfit(port(from), port(to)).empty();
         }
 
         using Timings = std::map<std::string, kgraph::Runtime::Timing, std::less<>>;
@@ -2625,28 +2623,48 @@ namespace keditor
 
                 // Right: the node pointed at, as it will be on the graph, and what it is.
                 std::vector<kui::Widget> right;
-                const auto* shown = std::ranges::find_if(listed, [&](const auto* t) { return t->name == preview; }) != listed.end()
-                    ? *std::ranges::find_if(listed, [&](const auto* t) { return t->name == preview; }) : nullptr;
+                const auto at = std::ranges::find_if(listed, [&](const auto* t) { return t->name == preview; });
+                const auto* shown = at == listed.end() ? nullptr : *at;
+                // A call is shown with what its function takes and gives, not with the one input every call has.
+                kgraph::NodeType called;
+                const auto presets = Doc().Presets();
+                const auto call = std::ranges::find_if(presets, [&](const auto& preset) { return shown && preset.type == "Function" && preset.name == shown->name; });
+                if (call != presets.end() && call->inputs.front().second.String()) {
+                    called = *shown;
+                    std::tie(called.inputs, called.outputs) = Doc().FunctionPorts(*call->inputs.front().second.String());
+                    shown = &called;
+                }
                 if (shown) {
                     kui::NodeGraph one;
                     one.nodes.push_back(PreviewCard(*shown));
                     auto view = std::make_shared<kui::NodeEditorView>();
                     view->page = "preview " + shown->name;
                     view->Frame();
-                    right.push_back(kui::Container(kui::ContainerOptions { .height = 230.f, .decoration = { .color = kui::Theme::Current().background, .radius = 6.f } },
+                    right.push_back(kui::Container(kui::ContainerOptions { .height = 150.f, .decoration = { .color = kui::Theme::Current().background, .radius = 6.f } },
                                                    kui::IgnorePointer(kui::NodeEditor(std::move(one), kui::NodeEditorOptions {}.SetView(view).SetGridSize(20.f)))));
                     right.push_back(kui::Row({ kui::Container(kui::ContainerOptions { .width = 4.f, .height = 16.f, .decoration = { .color = CategoryColor(shown->category), .radius = 2.f } }),
                                                Heading(shown->name), kgui::Muted(shown->category, 11.f) }, kui::FlexOptions {}.SetGap(8.f).SetCrossAxisAlignment(kui::CrossAxisAlignment::eCenter)));
-                    right.push_back(kui::Text(shown->doc, kui::TextStyle {}.SetSize(12.f)));
-                    const auto names = [&](const std::vector<kgraph::Port>& ports, const bool outputs) {
-                        std::string text;
-                        for (const auto& port : ports)
-                            if (!port.optional || outputs) text += (text.empty() ? "" : ", ") + (outputs && port.name == "out" ? TypeLabel(port.type) : PortLabel(port.name));
-                        return text;
-                    };
-                    if (const std::string in = names(shown->inputs, false); !in.empty()) right.push_back(kgui::Labeled("Takes", kgui::Line(in, kui::TextStyle {}.SetSize(11.f)), 70.f));
-                    if (const std::string out = names(shown->outputs, true); !out.empty()) right.push_back(kgui::Labeled("Gives", kgui::Line(out, kui::TextStyle {}.SetSize(11.f)), 70.f));
+                    // What it is, then how it is used: the rest of what is said of it, under it.
+                    const auto end = shown->doc.find(". ");
+                    right.push_back(kui::Text(shown->doc.substr(0, end == std::string::npos ? end : end + 1), kui::TextStyle {}.SetSize(13.f)));
+                    if (end != std::string::npos) right.push_back(kui::Text(shown->doc.substr(end + 2), kui::TextStyle {}.SetSize(12.f).SetColor(kui::Theme::Current().textMuted)));
                     right.push_back(Small(std::format("Add {}", shown->name), [this, name = shown->name] { AddOf(name); }));
+                    // Each of what it cannot do without, of what it gives, and of what else can be said, with what it is.
+                    const auto ports = [&](const char* heading, const std::vector<kgraph::Port>& of, const bool optional) {
+                        bool any = false;
+                        for (const auto& port : of) {
+                            if (port.optional != optional) continue;
+                            if (!any) right.push_back(kui::Padding(kui::EdgeInsets::Only(0.f, 4.f, 0.f, 0.f), kgui::Muted(heading, 11.f)));
+                            any = true;
+                            right.push_back(kui::Column({
+                                kui::Text(port.name == "out" ? TypeLabel(port.type) : PortLabel(port.name), kui::TextStyle {}.SetSize(12.f)),
+                                kui::Padding(kui::EdgeInsets::Only(10.f, 0.f, 0.f, 0.f), kui::Text(port.doc, kui::TextStyle {}.SetSize(11.f).SetColor(kui::Theme::Current().textMuted))),
+                            }, kui::FlexOptions {}.SetCrossAxisAlignment(kui::CrossAxisAlignment::eStretch).SetGap(1.f)));
+                        }
+                    };
+                    ports("Takes", shown->inputs, false);
+                    ports("Gives", shown->outputs, false);
+                    ports("Can also be given", shown->inputs, true);
                 }
 
                 const auto column = [](std::vector<kui::Widget> children, const float width, const float gap) {
@@ -2669,7 +2687,8 @@ namespace keditor
                                                                .onChanged = [this](const std::string& typed) { _newId = typed; }, .width = 320.f }),
                     }, kui::FlexOptions {}.SetGap(8.f)),
                     kui::Row({ column(std::move(left), 180.f, 2.f), column(std::move(middle), 330.f, 0.f),
-                               kui::SizedBox(380.f, 460.f, kui::Column(std::move(right), kui::FlexOptions {}.SetCrossAxisAlignment(kui::CrossAxisAlignment::eStretch).SetGap(8.f))) },
+                               // Another node's is read from its start: a scroll of its own for each.
+                               column(std::move(right), 380.f, 8.f).Key("about " + (shown ? shown->name : std::string())) },
                              kui::FlexOptions {}.SetGap(14.f).SetCrossAxisAlignment(kui::CrossAxisAlignment::eStart)),
                 }, kui::FlexOptions {}.SetCrossAxisAlignment(kui::CrossAxisAlignment::eStart).SetGap(12.f)));
             }
@@ -3095,7 +3114,7 @@ namespace keditor
             {
                 const kui::Theme& t = kui::Theme::Current();
                 std::vector<kui::Widget> rows;
-                const std::vector<std::string> kinds { "eValue", "eEntities", "eMesh", "eBuffer", "eImage", "eResource" };
+                const std::vector<std::string> kinds { "eValue", "eNumber", "eBool", "eVector", "eMatrix", "eText", "eList", "eEntities", "eMesh", "eBuffer", "eImage", "eImageView", "eFramebuffer", "eSampler", "eResource" };
                 // In the order a call has them: what each says (`order`), then where it is on the page.
                 const auto edgesOf = [&](const char* type) {
                     std::vector<const kgraph::Node*> edges;

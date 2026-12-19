@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A lens's flare added to a picture of light: what is brighter than `threshold`, at half its size, mirrored through the middle as four ghosts of their own colours and a ring (`halo`), `strength` of it added. `picture` is it, the picture given \u2014 added to where it is.",
+ "description": "Adds a lens flare to a picture. Parts brighter than `threshold` are mirrored through the centre as four coloured ghosts and a ring, `halo`, times `strength`. The flare is added to `picture` itself.",
  "tags": [
   "lens flare",
   "flare",

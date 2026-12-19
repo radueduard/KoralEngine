@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Lighting",
- "description": "What koral_ibl lights with, baked of `environment` (a cube: an image of six layers): `prefiltered`, a cube of `size` whose mip n is it as a surface of roughness n / (levels - 1) mirrors it (GGX, `samples` a texel), and `sh`, a buffer of its nine spherical harmonics \u2014 the light a matte surface is given of it. Baked each frame: give it an environment that changes, or turn its passes off once baked.",
+ "description": "Prepares an environment cube map for image-based lighting with koral_ibl. `prefiltered` is a cube map whose mip levels hold sharper to rougher reflections, and `sh` holds the light for matte surfaces. It runs every frame: turn its passes off once done if the environment does not change.",
  "tags": [
   "ibl",
   "image based lighting",

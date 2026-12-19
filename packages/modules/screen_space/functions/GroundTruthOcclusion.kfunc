@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Lighting",
- "description": "How much of the sky each pixel's point sees, from the picture's `depth` alone: ground-truth ambient occlusion (Jimenez et al.), eight ways within `radius` metres, `intensity` a power on it; found at half the picture's size and blurred up to its own, kept to what is at one depth. `inverseProjection` undoes the lens, `projectionScale` is its [1][1]. `occlusion` is it (R16F, 1 open). Passes off while `idle` is not 0.",
+ "description": "Ambient occlusion from the depth image alone (GTAO): darkens corners and places light cannot easily reach. It searches within `radius` metres, and `intensity` makes it stronger. `inverseProjection` is the camera's, and `projectionScale` is element [1][1] of its projection. The result, `occlusion`, is 1 where open. Skipped while `idle` is not 0.",
  "tags": [
   "ambient occlusion",
   "gtao",

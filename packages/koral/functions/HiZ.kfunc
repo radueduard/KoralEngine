@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Culling",
- "description": "A depth pyramid: 9 levels from 512 by 256, each texel the farthest depth of the four of the level before, the first of what each of its texels covers of `depth`. A box whose nearest point is farther than what the level of its size says where it is, is behind what was drawn: what an occlusion cull tests. `reversed` 1 for a depth of 1 near and 0 far.",
+ "description": "Builds a depth pyramid for occlusion culling: 9 levels from 512 by 256, each pixel holding the farthest depth it covers. Something whose nearest point is behind that depth cannot be seen. Set `reversed` to 1 for reversed depth.",
  "tags": [
   "hiz",
   "depth pyramid",

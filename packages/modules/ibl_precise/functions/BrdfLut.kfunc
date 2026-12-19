@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Lighting",
- "description": "The split sum's table, baked: a texel for each roughness (down) and each angle the surface is seen at (nv, across), its red the scale of f0 and its green the bias \u2014 what ibl_precise's KoralBrdfFromTable reads, more exactly than the base library's fit. `size` texels a side, `samples` GGX facets a texel. Bake it once: its pass can be turned off after.",
+ "description": "Makes the lookup table that ibl_precise uses for reflections (the split-sum BRDF). Roughness goes down and the viewing angle across; red is the scale and green the bias. `size` is its width in pixels, and `samples` how accurate it is. It only needs to run once.",
  "tags": [
   "brdf",
   "lut",

@@ -375,7 +375,9 @@ namespace kgraph
                 std::vector<kb::Call> calls;
                 const kb::Setting* layoutSetting = nullptr;     // the setting whose argument is the vertex layout
                 std::size_t layoutArgument = 0;
-                std::map<std::string, Held, std::less<>> made;          // by layout
+                // By layout: shared with every pipeline alike (sharedPipelines), each made once for them all.
+                using Made = std::map<std::string, Held, std::less<>>;
+                std::shared_ptr<Made> made = std::make_shared<Made>();
                 std::map<std::string, std::string, std::less<>> failed; // by layout: why it could not be made
             };
             std::shared_ptr<Variants> variants = std::make_shared<Variants>();
@@ -1203,13 +1205,16 @@ namespace kgraph
                 return Value(std::move(out));
             }
             std::size_t count = 0;
+            bool listed = false;
             for (const Value* value : values) {
                 if (value->Number() || value->Bool()) continue;
                 const auto* items = value->Items();
                 if (!items || !std::ranges::all_of(*items, [](const Value& v) { return v.Number() != nullptr; })) return Fail("its inputs are numbers, or vectors of them");
-                if (count != 0 && items->size() != count) return Fail(std::format("a vector of {} and one of {} do not go together", count, items->size()));
+                if (listed && items->size() != count) return Fail(std::format("a vector of {} and one of {} do not go together", count, items->size()));
                 count = items->size();
+                listed = true;
             }
+            if (listed && count == 0) return Value(Value::List {});     // of no numbers: none
             const auto at = [&](const Value* value, const std::size_t i) {
                 if (const double* number = value->Number()) return *number;
                 if (const bool* flag = value->Bool()) return *flag ? 1.0 : 0.0;
@@ -1286,6 +1291,35 @@ namespace kgraph
         }
 
         /** The numbers of a vector, or of a number as a vector of one; of a list of vectors or matrices, all of theirs, one after another. */
+        /** Why what @p from holds cannot be copied as what @p to holds — whole numbers, or a depth, as a colour — or nothing. No @p to: the screen. */
+        inline std::string UnlikeIt(const kor::Image& from, const kor::Image* to)
+        {
+            const auto given = TexelLayoutOf(FormatName(from.PixelFormat()));
+            const auto taken = to ? TexelLayoutOf(FormatName(to->PixelFormat())) : TexelLayout { 4, 8, 'u' };
+            const auto whole = [](const TexelLayout& of) { return of.kind == 'U' || of.kind == 'I' ? of.kind : ' '; };
+            const char* where = to ? "the destination" : "the screen";
+            if (from.ImageType() != (to ? to->ImageType() : kor::Image::Type::e2D)) return std::format("the source and {} are not of one type: a picture is copied onto a picture (e2D)", where);
+            if (given.depth != taken.depth) return std::format("the source is {}, and {} {}: a shader that reads the one draws the other", given.depth ? "a depth" : "a colour", where, taken.depth ? "a depth" : "a colour");
+            if (whole(given) != whole(taken)) return std::format("the source holds {}, and {} {}: a shader that reads the one draws the other",
+                FormatName(from.PixelFormat()), where, to ? FormatName(to->PixelFormat()) : std::string("is a colour"));
+            return {};
+        }
+
+        /** Why the rectangle of @p image a Blit or a Resolve names is not all in it — an extent of -1 is what there is from the offset — or nothing. @p which: "source", "destination". */
+        inline std::string PastImage(const char* which, const kor::Image& image, const kor::u32 mip, const kor::u32 layer, const kor::u32 layers, const kor::IVec3& offset, const kor::IVec3& extent)
+        {
+            if (mip >= image.MipLevels()) return std::format("'{}Mip' is {}, and the {} has {} mip levels", which, mip, which, image.MipLevels());
+            if (layers == 0) return "'layers' is at least 1";
+            if (layer + static_cast<kor::u64>(layers) > image.ArrayLayers()) return std::format("the {} has {} layers, and {} from layer {} are past them", which, image.ArrayLayers(), layers, layer);
+            for (int axis = 0; axis < 3; ++axis) {
+                const int size = static_cast<int>(std::max(1u, image.Extent()[axis] >> mip));
+                if (extent[axis] == 0) return std::format("'{}Extent.{}' is at least 1", which, "xyz"[axis]);
+                if (static_cast<kor::i64>(offset[axis]) + std::max(extent[axis], 1) > size)
+                    return std::format("the {} is {} along {}: {} from {} is past it", which, size, "xyz"[axis], std::max(extent[axis], 1), offset[axis]);
+            }
+            return {};
+        }
+
         inline Expected<std::vector<double>> NumbersOf(const Value& value, const char* name)
         {
             if (const double* number = value.Number()) return std::vector<double> { *number };
@@ -1547,12 +1581,21 @@ namespace kgraph
         struct Built {
             std::string signature {};
             NodeStatus status {};
+            std::string type {};                        // the node's, as it was built: another node of its id keeps nothing of it
+            // It failed, and what it was before stands (SetKeepsWorking): what is wired to it runs on as it did.
+            bool kept = false;
+            // It has nothing to be made of, which is no failure: a thing of a list with none in it, an image of no layers.
+            // What is wired to it rests with it, until there is something.
+            bool empty = false;
+            std::string doubt {};                       // what it is wired that it can do with and was likely not meant: Runtime::Check says it
+            [[nodiscard]] bool Stands() const { return status.ok || kept; }
             std::map<std::string, Output, std::less<>> outputs {};
             std::uint64_t stamp = 0;                    // changes whenever it is built again: what those wired to it watch
             std::shared_ptr<PipelineInfo> pipeline {};
             std::string automaticType {};                // a Buffer given no `type`: the one it was made with, chosen for it
             // An Image's or a Buffer's: the usage it was given, and what it was made with — that, and what uses it as what (UsedAs).
             std::uint32_t givenUsage = 0, madeFor = 0;
+            std::uint32_t triedUsage = 0, triedFor = 0;     // the same of one that could not be made: tried again once that is otherwise
             std::shared_ptr<PassPlan> pass {};
             // A setup pass's: the build it last recorded for, and the frames it has yet to record on.
             std::uint64_t ranFor = 0;
@@ -1635,6 +1678,16 @@ namespace kgraph
         std::map<std::string, std::weak_ptr<Instances>> sharedInstances;    // buffers of instances, by what they hold (InstancesKey)
         std::shared_ptr<std::uint64_t> frames = std::make_shared<std::uint64_t>(0);     // goes up a frame: what a buffer of instances is filled by
         std::vector<std::string> live;          // those nodes, in the order they depend on one another
+        /**
+         * The pipelines there are, by what each is made of: two nodes alike in all but what they are wired — a loop's turns,
+         * a function's calls — are one on the device. Forgotten when a shader is edited.
+         */
+        struct SharedPipeline {
+            std::weak_ptr<Resource> made;
+            std::weak_ptr<PipelineInfo::Variants::Made> variants;
+        };
+        std::map<std::string, SharedPipeline, std::less<>> sharedPipelines;
+        bool keepsWorking = false;
         std::vector<std::string> sized;         // resources wired from what follows the world: made again when what they are given changes
         /// What follows the world for setup alone: a buffer on a setup page laid out from it, and what is worked out only
         /// for such buffers. Read again only when setup records, or when entities or components came or went.
@@ -2529,6 +2582,18 @@ namespace kgraph
 
         /** The values wired into a node, as they are now: what a resource made of them is compared with. */
         std::string WiredValues(const Node& node) const;
+
+        /** What a pipeline of @p description made of @p inputs is told from another by: nothing of what its parameters are wired. */
+        std::string PipelineKey(const kb::Description& description, const Inputs& inputs) const;
+
+        /**
+         * Why one of the things @p node is wired is not what it takes there, naming both — by what it is given, as it is
+         * now, so that a wire no port said enough of is caught too. Nothing when every one is.
+         */
+        std::string MisfitOf(const Node& node, const Inputs& inputs, std::string& doubt) const;
+
+        /** Why a node of @p type has nothing to be made of, given @p inputs: a size of it is 0. Nothing when it has. */
+        static std::string NothingToMake(std::string_view type, const Inputs& inputs);
 
         /** The number wired into a Switch's or an Item's `index`, as it is now: which resource it chose is compared with it. */
         std::string WiredIndex(const Node& node) const;

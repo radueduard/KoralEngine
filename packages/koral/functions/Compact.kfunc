@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Sort and scan",
-  "description": "The values whose flag is not 0, one after another in their order, and how many.",
+  "description": "Keeps only the values whose flag is not 0, moved together in the same order. It also gives how many there are.",
   "tags": ["compact", "stream compaction", "filter", "cull", "select"],
   "graph": {
     "kgraph": 1,

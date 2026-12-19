@@ -529,6 +529,7 @@ namespace kgraph
         ++*_impl->frames;
         _impl->LetGo();
         if (_impl->reloaded.exchange(false)) {
+            _impl->sharedPipelines.clear();
             _impl->ResetStale(_graph);
             // Which shader it was is not said: every shader node counts as built again, and what is wired to one follows.
             // A pipeline that names its shaders is itself one of them: it is built again, whatever its inputs say.
@@ -721,6 +722,9 @@ namespace kgraph
     }
     void Runtime::SetSelected(const kecs::Entity entity) { _impl->selectedId->store(entity.IsNull() ? 0 : entity.index + 1); }
     void Runtime::SetEditorView(const bool editor) { _impl->editorViewAsked = editor; }
+    void Runtime::SetKeepsWorking(const bool keeps) { _impl->keepsWorking = keeps; }
+    std::size_t Runtime::PipelinesMade() const { return static_cast<std::size_t>(std::ranges::count_if(_impl->sharedPipelines, [](const auto& entry) { return !entry.second.made.expired(); })); }
+    bool Runtime::KeepsWorking() const { return _impl->keepsWorking; }
     bool Runtime::EditorView() const { return _impl->editorViewAsked; }
     void Runtime::ShowDebugView(std::string id) { _impl->debugViewAsked = std::move(id); }
     const std::string& Runtime::ShownDebugView() const { return _impl->debugViewAsked; }
@@ -904,8 +908,10 @@ namespace kgraph
             NodeStatus fared { true, {}, 1 };
             for (const auto& inner : call->second.nodes)
                 if (const NodeStatus* status = Status(inner); status && !status->ok) {
-                    fared = NodeStatus { false, std::format("{}: {}", inner.substr(call->second.called.size() + 1), status->error), status->builds, {} };
-                    break;
+                    // (The first to fail of itself, rather than one that only comes after it.)
+                    if (!fared.ok && status->follows) continue;
+                    fared = NodeStatus { false, std::format("{}: {}", inner.substr(call->second.called.size() + 1), status->error), status->builds, {}, status->follows };
+                    if (!status->follows) break;
                 }
             return &(_impl->callStatus[std::string(id)] = std::move(fared));
         }
@@ -921,7 +927,11 @@ namespace kgraph
     bool Runtime::Ok() const
     {
         // (What copies a watched node out is no part of the graph: that it cannot is WatchProblem's to say.)
-        return _impl->unwritten.empty() && std::ranges::all_of(_impl->built, [](const auto& node) { return node.second.status.ok || node.first.starts_with("$peek"); });
+        return _impl->unwritten.empty() && std::ranges::all_of(_impl->built, [](const auto& node) {
+            if (node.first.starts_with("$peek")) return true;
+            const auto& [id, built] = node;
+            return built.status.ok && !(built.pass && built.pass->entities && built.pass->entities->report.Failed());
+        });
     }
 
     std::vector<std::string> Runtime::Problems() const
@@ -929,7 +939,106 @@ namespace kgraph
         std::vector<std::string> problems;
         for (const auto& node : _graph.nodes)
             if (const auto* status = Status(node.id); status && !status->ok) problems.push_back(std::format("{}: {}", node.id, status->error));
+        // What could not be written out of a loop in a loop is known by its turn: said once, as the node it is.
+        std::set<std::string> said;
+        for (const auto& [id, status] : _impl->unwritten)
+            if (std::string node = Shown(id); node != id && said.insert(node).second) problems.push_back(std::format("{}: {}", node, status.error));
+        // A pass that was built and can run for nothing it was given.
+        for (const auto& [id, report] : Reports())
+            if (report->Failed()) if (std::string said = std::format("{}: it runs for nothing. {}", Shown(id), report->fault); !std::ranges::contains(problems, said)) problems.push_back(std::move(said));
         return problems;
+    }
+
+    std::size_t Runtime::Following(std::vector<std::string>* roots) const
+    {
+        std::size_t following = 0;
+        std::vector<std::string> first = Problems();
+        for (const auto& node : _graph.nodes)
+            if (const auto* status = Status(node.id); status && !status->ok && status->follows) {
+                ++following;
+                std::erase(first, std::format("{}: {}", node.id, status->error));
+            }
+        // A ring of them has no first: all are said then.
+        if (first.empty() && following > 0) { first = Problems(); following = 0; }
+        if (roots) *roots = std::move(first);
+        return following;
+    }
+
+    std::vector<std::string> Runtime::Warnings() const
+    {
+        std::vector<std::string> warnings;
+        for (const auto& [id, report] : Reports())
+            if (!report->Failed() && !report->fault.empty())
+                if (std::string said = std::format("{}: passed by for {} of {}. {}", Shown(id), report->skipped - report->waiting, report->skipped + report->ran + report->culled, report->fault); !std::ranges::contains(warnings, said))
+                    warnings.push_back(std::move(said));
+        return warnings;
+    }
+
+    std::vector<std::string> Runtime::Check() const
+    {
+        std::vector<std::string> found = Warnings();
+        const auto say = [&](std::string what) { if (!std::ranges::contains(found, what)) found.push_back(std::move(what)); };
+        std::set<std::string> passes;       // by where they are written: a loop's turns are one
+        for (const auto& [id, built] : _impl->built) {
+            if (id.starts_with('$')) continue;
+            if (!built.doubt.empty()) say(std::format("{}: {}", Shown(id), built.doubt));
+            if (!built.pass) continue;
+            std::string at = id;
+            while (at.ends_with(']') && at.rfind(" [") != std::string::npos) at.erase(at.rfind(" ["));
+            passes.insert(std::move(at));
+        }
+        for (const auto& [loop, wired] : _impl->wiredCounts)
+            if (const auto turns = _impl->loopCounts.find(loop); (turns == _impl->loopCounts.end() ? wired.Before() : turns->second) == 0) say(std::format("{}: it has no turns, so nothing in it was built, or checked", Shown(loop)));
+        // Each graph by itself, as it is written: the scene's, and that of each function it calls.
+        std::set<const Graph*> looked;
+        const auto unused = [&](const auto& self, const Graph& graph, const std::string& prefix, const std::string& name) -> void {
+            if (!looked.insert(&graph).second) return;
+            std::set<std::string_view> used;
+            for (const Node& node : graph.nodes)
+                for (const auto& input : node.inputs | std::views::values) {
+                    if (input.link) used.insert(input.link->node);
+                    else if (const std::string* said = input.value.String()) used.insert(*said);     // a Reference's node, an Element's
+                }
+            for (const Node& node : graph.nodes) {
+                if (node.type == "Function") {
+                    const auto called = node.inputs.find("function");
+                    const std::string* function = called == node.inputs.end() ? nullptr : called->second.value.String();
+                    if (const auto its = function ? _graph.functions.find(*function) : _graph.functions.end(); its != _graph.functions.end() && its->second)
+                        self(self, *its->second, prefix + node.id + "/", *function);
+                }
+                if (used.contains(node.id) || node.type == "FunctionOutput" || node.type == "DebugView") continue;
+                const std::string at = prefix + node.id;
+                if (passes.contains(at) || std::ranges::any_of(passes, [&](const std::string& pass) { return pass.starts_with(at + "/"); })) continue;
+                const auto built = _impl->built.find(at);
+                if (built != _impl->built.end() && !built->second.status.ok) continue;      // its own problem already
+                if (OutputsOf(node.id).empty() && prefix.empty()) continue;                 // it gives nothing: what it does is its use
+                say(name.empty() ? std::format("{}: nothing is wired from it", node.id) : std::format("{}, in the function '{}': nothing is wired from it", node.id, name));
+            }
+        };
+        unused(unused, _graph, {}, {});
+        return found;
+    }
+
+    std::vector<std::pair<std::string, const PassReport*>> Runtime::Reports() const
+    {
+        std::vector<std::pair<std::string, const PassReport*>> reports;
+        for (const auto& [id, built] : _impl->built)
+            if (built.Stands() && built.pass && built.pass->entities && !id.starts_with('$')) reports.emplace_back(id, &built.pass->entities->report);
+        return reports;
+    }
+
+    std::string Runtime::Shown(std::string_view id) const
+    {
+        // Of the graph as it is edited: a loop's turn is the loop's node, and what a call was written out into, the call's.
+        std::string name(id);
+        while (name.ends_with(']')) {
+            const auto open = name.rfind(" [");
+            if (open == std::string::npos) break;
+            name.erase(open);
+        }
+        if (_graph.Find(name)) return name;
+        if (const auto call = name.find('/'); call != std::string::npos && _graph.Find(name.substr(0, call))) return name.substr(0, call) + ": " + name.substr(call + 1);
+        return name;
     }
 
     std::vector<std::string> Runtime::TurnsOf(const std::string_view id) const
@@ -945,8 +1054,8 @@ namespace kgraph
         for (const auto& script : ResourceScripts()) {
             std::string makes;
             for (const auto& resource : script.resources) makes += std::format("{}{} ({})", makes.empty() ? "" : ", ", resource.name, resource.kind);
-            presets.push_back({ script.name, "Script", {}, makes.empty() ? std::format("{}: a ResourceScript that makes nothing yet.", script.name)
-                                                                          : std::format("What {} makes, filled by it: {}.", script.name, makes),
+            presets.push_back({ script.name, "Script", {}, makes.empty() ? std::format("The ResourceScript {}, which makes nothing yet.", script.name)
+                                                                          : std::format("The resources the script {} makes: {}.", script.name, makes),
                                 { { "script", Value(script.name) } } });
         }
         // A ScriptPass node of each of its PassScripts: what it is wired, and what it gives.
@@ -954,7 +1063,7 @@ namespace kgraph
             std::string in, out;
             for (const auto& port : script.ports) (port.output ? out : in) += std::format("{}{} ({})", (port.output ? out : in).empty() ? "" : ", ", port.name, port.type);
             for (const auto& field : script.fields) in += std::format("{}{}", in.empty() ? "" : ", ", field.name);
-            presets.push_back({ script.name, "ScriptPass", {}, std::format("The pass {} records each frame: of {}, giving {}.", script.name,
+            presets.push_back({ script.name, "ScriptPass", {}, std::format("The pass written in the script {}. It takes {} and gives {}.", script.name,
                                                                            in.empty() ? std::string("nothing") : in, out.empty() ? std::string("nothing") : out),
                                 { { "script", Value(script.name) } } });
         }
@@ -962,7 +1071,7 @@ namespace kgraph
         for (const auto& function : ScriptFunctions()) {
             std::string in;
             for (const auto& parameter : function.parameters) in += std::format("{}{} ({})", in.empty() ? "" : ", ", parameter.name, parameter.type);
-            presets.push_back({ function.name, "ScriptFunction", {}, std::format("What the script's function {} returns, a {}: of {}.", function.name, function.result,
+            presets.push_back({ function.name, "ScriptFunction", {}, std::format("Calls the script function {}, which returns a {}. It takes {}.", function.name, function.result,
                                                                                 in.empty() ? std::string("nothing") : in),
                                 { { "function", Value(function.name) } } });
         }
@@ -977,7 +1086,7 @@ namespace kgraph
                 if (!LayoutTypeOf(field.type).empty()) fields += std::format("{}{}", fields.empty() ? "" : ", ", field.name);
             if (fields.empty()) continue;
             presets.push_back({ type.name, "ForEach", type.name,
-                                std::format("Every entity with a {}, an element at a time: {}, and where it is.", type.name, fields),
+                                std::format("Goes through every entity with a {} component. It gives {}, and the entity's transform.", type.name, fields),
                                 { { "component", Value(type.name) } } });
         }
         std::ranges::sort(presets, {}, &Preset::name);
@@ -1398,7 +1507,7 @@ namespace kgraph
     const PassReport* Runtime::ReportOf(const std::string_view id) const
     {
         const auto* node = _impl->Find(id);
-        if (!node || !node->status.ok || !node->pass || !node->pass->entities) return nullptr;
+        if (!node || !node->Stands() || !node->pass || !node->pass->entities) return nullptr;
         // One that draws once is no report of entities — unless it could not draw, and says why.
         const auto& run = *node->pass->entities;
         return run.each.empty() && run.report.skipped == 0 ? nullptr : &run.report;

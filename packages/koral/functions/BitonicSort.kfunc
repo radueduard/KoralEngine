@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Sort and scan",
-  "description": "Elements of any type that is IComparable sorted on the GPU, in place, by a bitonic sorting network. Not stable: what is to keep its order says so in lessThan. type is what the buffer holds: a shader's float or uint, or a module's struct as module.Type. Up to 4,194,304 elements, in log2(count) x (log2(count) + 1) / 2 passes, log2 rounded up. passes, given on the call, is how many there can be: 253 covers any count; the ones not needed still cost a little each frame, and with too few the elements are left unsorted.",
+  "description": "Sorts a buffer on the GPU, in place. Elements can be float, uint or a struct that implements IComparable: say which in `type`, as module.Type for a struct. Equal elements may change order; make lessThan break ties if that matters. It sorts up to 4,194,304 elements. `passes` is the most passes it may use: 253 covers any count, and fewer is cheaper but leaves large buffers unsorted.",
   "tags": [
     "sort",
     "bitonic",

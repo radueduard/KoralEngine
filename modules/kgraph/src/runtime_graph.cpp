@@ -87,6 +87,16 @@ namespace kgraph
             for (const Node* node : order) {
                 Built& out = built[node->id];
                 const auto fail = [&](std::string why) {
+                    // While it is being edited, what worked stands until it works again: one node's mistake is not everything's.
+                    if (keepsWorking && out.Stands() && !out.empty && out.type == node->type && (out.pass || !out.outputs.empty())) {
+                        out.kept = true;
+                        out.status.ok = false;
+                        out.status.follows = false;
+                        out.status.error = std::move(why);
+                        out.status.note = "it runs as it last worked";
+                        out.signature.clear();
+                        return;
+                    }
                     // Failed for another reason than last time, or for the first: what was built is let go of.
                     Unwatch(out);
                     Retire(Built { .outputs = std::move(out.outputs), .pipeline = out.pipeline, .pass = std::move(out.pass) });
@@ -94,6 +104,8 @@ namespace kgraph
                     out.pass.reset();
                     out.status.ok = false;
                     out.status.error = std::move(why);
+                    out.status.note.clear();
+                    out.kept = out.empty = false;
                     out.signature.clear();
                     out.stamp = ++counter;
                 };
@@ -103,15 +115,33 @@ namespace kgraph
                 Inputs inputs;
                 std::string signature = node->type;
                 std::string blocked;
+                bool follows = false;       // it is another's failure
+                std::map<std::string, std::string> nothing;     // an input wired from what has nothing in it: why
                 for (const auto& [name, input] : node->inputs) {
                     Resolved resolved;
                     if (input.link) {
                         resolved.linked = true;
                         const auto source = built.find(input.link->node);
-                        if (!graph.Find(input.link->node) || source == built.end()) { blocked = std::format("'{}' is wired to '{}', which is not in the graph", name, input.link->node); break; }
-                        if (!source->second.status.ok) { blocked = std::format("'{}' comes from '{}', which failed", name, input.link->node); break; }
+                        if (!graph.Find(input.link->node) || source == built.end()) {
+                            // (A call that could not be written out is in the graph that is edited, and failed there.)
+                            follows = unwritten.contains(input.link->node);
+                            blocked = follows ? std::format("'{}' comes from '{}', which failed", name, input.link->node)
+                                              : std::format("'{}' is wired to '{}', which is not in the graph", name, input.link->node);
+                            break;
+                        }
+                        if (!source->second.Stands()) { blocked = std::format("'{}' comes from '{}', which failed", name, input.link->node); follows = true; break; }
+                        if (source->second.empty) {
+                            nothing[name] = source->second.status.note;
+                            signature += std::format("|{}=nothing#{}", name, source->second.stamp);
+                            continue;
+                        }
                         const auto output = source->second.outputs.find(input.link->output);
-                        if (output == source->second.outputs.end()) { blocked = std::format("'{}' has no output '{}'", input.link->node, input.link->output); break; }
+                        if (output == source->second.outputs.end()) {
+                            std::string has;
+                            for (const auto& given : source->second.outputs | std::views::keys) if (has.size() < 160) has += std::format("{}'{}'", has.empty() ? "" : ", ", given);
+                            blocked = std::format("'{}' has no output '{}'{}", input.link->node, input.link->output, has.empty() ? std::string() : ": it has " + has);
+                            break;
+                        }
                         resolved.value = output->second.value;
                         resolved.resource = output->second.resource;
                         resolved.items = output->second.items;
@@ -170,17 +200,51 @@ namespace kgraph
                 const Built* theirs = source && node->type == "Buffer" && shared.contains(node->id) ? source->Find(node->id) : nullptr;
                 if (theirs && !theirs->status.ok) theirs = nullptr;
                 if (theirs) signature += std::format("|shared#{}", theirs->stamp);
-                if (!blocked.empty()) { fail(std::move(blocked)); continue; }
+                if (!blocked.empty()) {
+                    fail(std::move(blocked));
+                    // It uses nothing now: what it was wired to is not made for it any more. (One whose build fails says what
+                    // it would use all the same: that may be what it lacks.)
+                    if (!out.kept) for (auto& by : usedAsBy | std::views::values) by.erase(node->id);
+                    out.status.follows = follows; continue; }
                 if (out.status.ok && out.signature == signature) continue;   // nothing that goes into it changed
+                // Nothing to be made of: it rests, and what is wired to it. A list is of what there is; a Switch, only of
+                // what it chooses; and what an Item is otherwise is looked at when it has nothing else.
+                const auto rest = [&](const std::string& why) {
+                    Unwatch(out);
+                    Built resting;
+                    resting.status = { .ok = true, .builds = out.status.builds + 1, .note = why };
+                    resting.type = node->type;
+                    resting.empty = true;
+                    resting.signature = std::move(signature);
+                    if (IsMadeResource(node->type)) resting.madeWith = WiredValues(*node);
+                    if (node->type == "Switch" || node->type == "Item") resting.madeWith = WiredIndex(*node);
+                    resting.stamp = ++counter;
+                    resting.migration = std::move(out.migration);
+                    Retire(std::move(out));
+                    out = std::move(resting);
+                };
+                if (!nothing.empty() && node->type != "List" && node->type != "Collect" && !(node->type == "Item" && !nothing.contains("list") && !nothing.contains("index"))) {
+                    const auto index = inputs.find("index");
+                    const double* chosen = index == inputs.end() ? nullptr : index->second.value.Number();
+                    const bool* other = index == inputs.end() ? nullptr : index->second.value.Bool();
+                    const std::string option = std::format("option[{}]", chosen ? std::llround(*chosen) : other && *other ? 1 : 0);
+                    const auto which = node->type == "Switch" && !nothing.contains("index") ? nothing.find(option) : nothing.begin();
+                    if (which != nothing.end()) { rest(which->second); continue; }
+                }
                 if (const auto parts = InParts(*node, inputs); !parts) { fail(parts.error()); continue; }
+                std::string doubt;
+                if (const std::string why = MisfitOf(*node, inputs, doubt); !why.empty()) { fail(why); continue; }
                 FillDefaults(*node, inputs);
+                if (const std::string why = theirs ? std::string() : NothingToMake(node->type, inputs); !why.empty()) { rest(why); continue; }
 
                 Unwatch(out);
                 Built fresh;
                 fresh.status.builds = out.status.builds + 1;
                 if (theirs) fresh.outputs = theirs->outputs;
                 // What it uses resources as is told again as it is built: what it no longer uses one as, it is not made for.
-                for (auto& by : usedAsBy | std::views::values) by.erase(node->id);
+                std::vector<std::pair<std::string, std::uint32_t>> usedBefore;
+                for (auto& [used, by] : usedAsBy)
+                    if (const auto it = by.find(node->id); it != by.end()) { usedBefore.emplace_back(used, it->second); by.erase(it); }
                 const auto result = [&] {
                     const Using using_(*this, node->id);
                     return theirs ? Expected<void> {} : Build(*node, inputs, fresh);
@@ -190,13 +254,23 @@ namespace kgraph
                     Unwatch(fresh);
                     fail(result.error());
                     out.status.builds = fresh.status.builds;
+                    out.status.follows = node->type == "Reference" && result.error().ends_with("which it stands for, failed");
+                    out.triedFor = fresh.madeFor;
+                    out.triedUsage = fresh.givenUsage;
+                    if (out.kept) {     // it goes on using what it did
+                        for (const auto& [used, as] : usedBefore) usedAsBy[used][node->id] |= as;
+                        continue;
+                    }
                     out.pipeline = pipeline;
                     out.ports = std::move(fresh.ports);
                     out.gives = std::move(fresh.gives);
                     continue;
                 }
+                if (fresh.empty) { const std::string why = fresh.status.note; Unwatch(fresh); rest(why); continue; }
                 AddOutputs(*node, inputs, fresh);
                 fresh.status.ok = true;
+                fresh.type = node->type;
+                fresh.doubt = std::move(doubt);
                 if (const auto note = BundleNote(*node, fresh); !note.empty()) fresh.status.note = note;
                 if (const auto why = unbatched.find(node->id); why != unbatched.end()) fresh.status.note = why->second;
                 if (batched.contains(node->id) && fresh.pass && fresh.pass->entities && fresh.pass->entities->instances.empty())
@@ -220,7 +294,8 @@ namespace kgraph
             // unless what uses it is built otherwise; a few times round is all it takes.
             const auto remade = [&](const Node* node) {
                 const auto it = built.find(node->id);
-                return MadeForItsUse(node->type) && !shared.contains(node->id) && it != built.end() && it->second.status.ok && it->second.madeFor != (it->second.givenUsage | UsageFor(node->id));
+                return MadeForItsUse(node->type) && !shared.contains(node->id) && it != built.end() && (it->second.status.ok ? it->second.madeFor != (it->second.givenUsage | UsageFor(node->id))
+                                                                                                            : it->second.triedFor != 0 && it->second.triedFor != (it->second.triedUsage | UsageFor(node->id)));
             };
             // A Random built before what it is wired to said what it takes — a pipeline built after it — is drawn again, as that.
             const auto reshaped = [&](const Node* node) {
@@ -325,8 +400,8 @@ namespace kgraph
                     if (const auto meshes = pack->inputs.find("meshes"); meshes != pack->inputs.end() && meshes->second.link) filter = Origin(meshes->second.link->node);
             }
             const auto found = filter ? built.find(filter->id) : built.end();
-            if (loop && (found == built.end() || !found->second.status.ok || !found->second.listed)) return Fail(std::format("'{}', whose instances fill '{}', is not built", loop->id, port));
-            if (found == built.end() || !found->second.status.ok || !found->second.listed)
+            if (loop && (found == built.end() || !found->second.Stands() || !found->second.listed)) return Fail(std::format("'{}', whose instances fill '{}', is not built", loop->id, port));
+            if (found == built.end() || !found->second.Stands() || !found->second.listed)
                 return Fail(rays ? std::format("'{}' is each instance's: they are the entities wired to 'entities', a Filter's — or wire a ForEach's or a Filter's instances to it", port)
                                  : std::format("'{}' is each instance's: wire a ForEach's or a Filter's instances to it — or draw the mesh of a MeshPack of a Filter's Mesh.mesh, whose entities it then is", port));
 
@@ -524,7 +599,7 @@ namespace kgraph
                 instances.pictureCount.clear();
             }
             const auto found = built.find(instances.source);
-            const EntityList* list = found != built.end() && found->second.status.ok && found->second.listed && world ? &*found->second.listed : nullptr;
+            const EntityList* list = found != built.end() && found->second.Stands() && found->second.listed && world ? &*found->second.listed : nullptr;
             const std::size_t rows = list ? list->Rows() : 0;
             // More than there is room for: another buffer, and every Draw that shares this one built again with it. Until
             // then, as many as there is room for: this frame's draws read this buffer still.
@@ -895,7 +970,7 @@ namespace kgraph
             Built* each = nullptr;
             if (!run.each.empty()) {
                 const auto found = built.find(run.each);
-                if (found == built.end() || !found->second.status.ok || !found->second.listed) return;
+                if (found == built.end() || !found->second.Stands() || !found->second.listed) return;
                 each = &found->second;
             }
             const std::size_t rows = each ? each->listed->Rows() : 1;
@@ -951,8 +1026,13 @@ namespace kgraph
                     SetRow(*each, row, &run.asked);
                     for (const auto& id : run.chain) Refresh(id);
                 }
-                const auto skip = [&](const std::string& why) {
+                const auto skip = [&](const std::string& why, const bool waits = false) {
                     ++run.report.skipped;
+                    if (waits) ++run.report.waiting;
+                    else if (run.report.fault.empty()) {
+                        run.report.fault = entity.IsNull() ? why : std::format("entity {}: {}", entity.index, why);
+                        run.report.ofAnEntity = !entity.IsNull();
+                    }
                     if (run.report.why.empty()) run.report.why = entity.IsNull() ? why : std::format("entity {}: {}", entity.index, why);
                     if (run.report.passedBy.size() < 512) run.report.passedBy.emplace_back(entity, why);
                 };
@@ -965,7 +1045,7 @@ namespace kgraph
                     const Held& mesh = resource(run.mesh, entity);
                     // A model's mesh is a part of the one mesh the model is: that is what is bound.
                     const Resource* whole = mesh && mesh->part ? mesh->source.get() : mesh.get();
-                    if (!whole || !whole->handle || mesh->kind != "Mesh") { skip(mesh && mesh->node.starts_with('@') ? "its mesh is still being read" : "it has no mesh to draw"); continue; }
+                    if (!whole || !whole->handle || mesh->kind != "Mesh") { skip(mesh && mesh->node.starts_with('@') ? "its mesh is still being read" : "it has no mesh to draw", true); continue; }
                     item.mesh = kor::capi::MeshOf(whole->handle);
                     if (run.holding.empty() || run.holding.back() != mesh) run.holding.push_back(mesh);
                     item.part = mesh->part;
@@ -978,7 +1058,7 @@ namespace kgraph
                         auto pipeline = PipelineFor(info, *item.mesh);
                         known = pipeline ? EntityRun::Fit { item.mesh, *pipeline, {} } : EntityRun::Fit { item.mesh, {}, pipeline.error() };
                     }
-                    if (!known.why.empty()) { skip(known.why); continue; }
+                    if (!known.why.empty()) { skip(known.why, mesh->pending || mesh->vacant); continue; }      // (what stands in for a model being read, or for no mesh at all)
                     item.pipeline = known.pipeline;
                     const bool indices = item.mesh->IndexCount().has_value();
                     if (run.command == DrawWith::eDrawIndexed && !indices) { skip("its mesh has no indices, and the node draws indexed"); continue; }
@@ -1131,7 +1211,7 @@ namespace kgraph
                     if (static_cast<kor::u64>(item.groups[2]) * elements > most) {
                         ++run.report.skipped;
                         if (run.report.why.empty())
-                            run.report.why = std::format("{} of '{}' at {} groups along z each is {} groups along z, past the {} a dispatch can count", elements, run.batchOf, item.groups[2],
+                            run.report.fault = run.report.why = std::format("{} of '{}' at {} groups along z each is {} groups along z, past the {} a dispatch can count", elements, run.batchOf, item.groups[2],
                                                          static_cast<kor::u64>(item.groups[2]) * elements, most);
                         item.groups[2] = 0;
                         continue;
@@ -1170,7 +1250,7 @@ namespace kgraph
                 Resolved resolved;
                 if (input.link) {
                     const auto source = built.find(input.link->node);
-                    if (source == built.end() || !source->second.status.ok) return std::nullopt;
+                    if (source == built.end() || !source->second.Stands()) return std::nullopt;
                     const auto output = source->second.outputs.find(input.link->output);
                     if (output == source->second.outputs.end()) return std::nullopt;
                     resolved.linked = true;
@@ -1199,23 +1279,88 @@ namespace kgraph
                 if (!node || found == built.end() || !found->second.status.ok) continue;
                 if (node->type == "Switch" || node->type == "Item") {
                     // Of values, it is worked out as they change. Of resources, another chosen is another for all it is wired to.
+                    // (One of a list with nothing in it, or no longer: built again either way.)
                     const auto out = found->second.outputs.find("out");
-                    if (out == found->second.outputs.end() || (!out->second.resource && out->second.items.empty())) continue;
-                    if (WiredIndex(*node) != found->second.madeWith) { found->second.signature.clear(); stale = true; }
+                    const std::string now = WiredIndex(*node), &was = found->second.madeWith;
+                    const bool values = !found->second.empty && out != found->second.outputs.end() && !out->second.resource && out->second.items.empty();
+                    if (values && now.ends_with("|0") == was.ends_with("|0")) continue;
+                    if (now != found->second.madeWith) { found->second.signature.clear(); stale = true; }
                     continue;
                 }
                 if (WiredValues(*node) != found->second.madeWith) { found->second.signature.clear(); stale = true; }
             }
         }
 
+    auto Runtime::Impl::MisfitOf(const Node& node, const Inputs& inputs, std::string& doubt) const -> std::string
+    {
+            const NodeType* type = FindType(node.type);
+            if (!type || node.type == "Reference" || node.type == "FunctionInput" || node.type == "FunctionOutput") return {};
+            // A draw's parameters are its pipeline's, which is built before it.
+            const std::vector<Port>* draws = nullptr;
+            if (const auto pipeline = node.inputs.find("pipeline"); pipeline != node.inputs.end() && pipeline->second.link)
+                if (const Node* origin = Origin(pipeline->second.link->node))
+                    if (const auto found = built.find(origin->id); found != built.end() && found->second.pipeline) draws = &found->second.pipeline->drawPorts;
+            for (const auto& [name, input] : inputs) {
+                if (!input.linked) continue;
+                const Port* port = nullptr;
+                if (const auto own = std::ranges::find(type->inputs, name, &Port::name); own != type->inputs.end()) port = &*own;
+                else if (draws)
+                    if (const auto its = std::ranges::find(*draws, name, &Port::name); its != draws->end()) port = &*its;
+                if (!port || port->type == "entities") continue;      // (entities go along a wire as how many there are)
+                Port given { name, PortKind::eValue, "value", false, {}, nullptr };
+                if (input.resource) {
+                    given.kind = PortKind::eResource;
+                    given.type = input.resource->kind.empty() || input.resource->screen || input.resource->pending ? "Resource" : input.resource->kind;
+                } else if (input.value.Number()) given.type = "number";
+                else if (input.value.Bool()) given.type = "bool";
+                else if (input.value.String()) given.type = port->kind == PortKind::eResource ? "Anything" : "string";      // a mesh or a picture may be named
+                else if (const Value::List* items = input.value.Items()) {
+                    const bool numbers = !items->empty() && std::ranges::all_of(*items, [](const Value& each) { return each.Number() || each.Bool(); });
+                    given.type = numbers && items->size() == 1 ? "number" : !numbers ? "list" : items->size() == 16 ? "matrix" : items->size() <= 4 ? "vector" : "list";
+                } else continue;
+                // A list of as many numbers as a matrix has is whatever it is taken for.
+                if (given.type == "matrix" && port->kind == PortKind::eValue && port->type == "list") continue;
+                std::string why = Misfit(given, *port);
+                if (why.empty() && port->type == "matrix" && given.kind == PortKind::eValue && (given.type == "vector" || given.type == "number")) why = std::format("it takes a matrix, and is given a {}", given.type);
+                if (why.empty()) continue;
+                const auto link = node.inputs.find(name);
+                std::string said = std::format("'{}' {}, by '{}'", name, why.substr(3), link != node.inputs.end() && link->second.link ? link->second.link->node : std::string("what it is wired to"));
+                // (A push constant takes of a vector as many of its numbers as it has room for: Check says so, and it is run.)
+                if (name.starts_with("push.") && given.kind == port->kind && given.type != "string") { if (doubt.empty()) doubt = std::move(said); continue; }
+                return said;
+            }
+            return {};
+        }
+
+    auto Runtime::Impl::NothingToMake(const std::string_view type, const Inputs& inputs) -> std::string
+    {
+            if (type != "Image") return {};
+            for (const auto& [name, input] : inputs) {
+                if (!input.linked || (name != "arrayLayers" && !name.starts_with("extent"))) continue;
+                const double* number = input.value.Number();
+                const Value::List* numbers = input.value.Items();
+                if ((number && *number == 0.0) || (numbers && std::ranges::any_of(*numbers, [](const Value& each) { return each.Number() && *each.Number() == 0.0; })))
+                    return std::format("'{}' is 0: there is no image until it is more", name);
+            }
+            return {};
+        }
+
     auto Runtime::Impl::WiredIndex(const Node& node) const -> std::string
     {
-            const auto index = node.inputs.find("index");
-            if (index == node.inputs.end() || !index->second.link) return {};
-            const auto source = built.find(index->second.link->node);
-            if (source == built.end()) return {};
-            const auto output = source->second.outputs.find(index->second.link->output);
-            return output == source->second.outputs.end() ? std::string() : output->second.value.ToJson();
+            const auto wired = [&](const char* name) -> const Output* {
+                const auto input = node.inputs.find(name);
+                if (input == node.inputs.end() || !input->second.link) return nullptr;
+                const auto source = built.find(input->second.link->node);
+                if (source == built.end()) return nullptr;
+                const auto output = source->second.outputs.find(input->second.link->output);
+                return output == source->second.outputs.end() ? nullptr : &output->second;
+            };
+            const Output* index = wired("index");
+            std::string said = index ? index->value.ToJson() : std::string();
+            // And whether there is anything in the list at all.
+            if (const Output* list = node.type == "Item" ? wired("list") : nullptr)
+                if (const auto length = LengthOf(*list); length) said += *length == 0 ? "|0" : "|1";
+            return said;
         }
 
     auto Runtime::Impl::IsMadeResource(const std::string_view type) const -> bool
@@ -1265,7 +1410,7 @@ namespace kgraph
     {
             const Node* node = current ? CurrentNode(id) : nullptr;
             const auto found = built.find(id);
-            if (!node || found == built.end() || !found->second.status.ok) return;
+            if (!node || found == built.end() || !found->second.status.ok || found->second.empty) return;
             Built& out = found->second;
             if (IsMapped(node->type)) {
                 if (out.mapped) Fill(*node, out);
@@ -1291,7 +1436,7 @@ namespace kgraph
                 const auto list = node->inputs.find("list");
                 if (list == node->inputs.end() || !list->second.link) return;
                 const auto source = built.find(list->second.link->node);
-                if (source == built.end() || !source->second.status.ok) return;
+                if (source == built.end() || !source->second.Stands()) return;
                 const auto of = source->second.outputs.find(list->second.link->output);
                 const auto* values = of == source->second.outputs.end() ? nullptr : of->second.value.Items();
                 if (!values) return;        // of resources: which it is was settled as it was built
@@ -1439,7 +1584,7 @@ namespace kgraph
             RunLive();
             // The scenes rays are traced through, made again where an entity of theirs moved, came or went.
             for (auto& entry : built)
-                if (entry.second.rays && entry.second.status.ok) UpdateRays(entry.first, entry.second);
+                if (entry.second.rays && entry.second.Stands()) UpdateRays(entry.first, entry.second);
             for (const auto& id : wanted)
                 if (const auto& plan = built.at(id).pass; plan && plan->prepare) plan->prepare();
         }
@@ -1552,15 +1697,42 @@ namespace kgraph
             const std::size_t count = declared.size();
             std::vector<std::vector<std::size_t>> after(count);
             std::vector<std::size_t> waits(count, 0);
-            for (std::size_t first = 0; first < count; ++first)
-                for (std::size_t second = 0; second < count; ++second) {
-                    // Of one page, or an earlier one: what a later page overwrites, it overwrites after what is before it.
-                    if (first == second || pages[first] > pages[second]) continue;
-                    const bool ordered = std::ranges::any_of(declared[first], [&](const Declared& made) {
-                        return made.write && !made.read && std::ranges::any_of(declared[second], [&](const Declared& used) { return used.name == made.name && used.read && used.write; });
-                    });
-                    if (ordered) { after[first].push_back(second); ++waits[second]; }
+            const auto order_ = [&](const std::size_t first, const std::size_t second) {
+                if (std::ranges::contains(after[first], second)) return;
+                after[first].push_back(second);
+                ++waits[second];
+            };
+            // Who writes each resource, in the order of the pages, and on a page in the graph's: a pass that overwrites it
+            // begins it anew, and what goes on from there — reading and writing it — is between that one and the next that
+            // does. So each turn of a loop that clears one depth and draws into it has it to itself.
+            std::map<std::string_view, std::vector<std::pair<std::size_t, bool>>> writers;     // the pass, and whether it overwrites
+            for (std::size_t pass = 0; pass < count; ++pass)
+                for (const Declared& use : declared[pass]) if (use.write) writers[use.name].emplace_back(pass, !use.read);
+            for (auto& list : writers | std::views::values) {
+                if (std::ranges::none_of(list, [](const auto& writer) { return writer.second; })) continue;
+                std::ranges::stable_sort(list, {}, [&](const auto& writer) { return pages[writer.first]; });
+                // What is on a page before the first of it to overwrite goes after that one all the same: which was put on
+                // the page first says nothing, where only one can be meant to be first.
+                for (std::size_t from = 0; from < list.size();) {
+                    std::size_t to = from;
+                    while (to < list.size() && pages[list[to].first] == pages[list[from].first]) ++to;
+                    const auto begin = list.begin() + static_cast<std::ptrdiff_t>(from), end = list.begin() + static_cast<std::ptrdiff_t>(to);
+                    if (const auto first = std::find_if(begin, end, [](const auto& writer) { return writer.second; }); first != end) std::rotate(begin, first, first + 1);
+                    from = to;
                 }
+                std::size_t overwrote = count;
+                std::vector<std::size_t> since;
+                for (const auto& [pass, overwrites] : list) {
+                    if (!overwrites) {
+                        if (overwrote != count) order_(overwrote, pass);
+                        since.push_back(pass);
+                        continue;
+                    }
+                    for (const std::size_t before : since) order_(before, pass);
+                    since.clear();
+                    overwrote = pass;
+                }
+            }
             std::vector<std::size_t> order;
             std::vector<bool> placed(count, false);
             while (order.size() < count) {
@@ -1704,14 +1876,17 @@ namespace kgraph
                 const std::size_t count = declared.size();
                 // What each pass feeds: the passes that read something it writes.
                 std::vector<std::vector<std::size_t>> feeds(count);
-                for (std::size_t from = 0; from < count; ++from)
-                    for (std::size_t to = 0; to < count; ++to) {
-                        if (from == to) continue;
-                        const bool fed = std::ranges::any_of(declared[from], [&](const Declared& made) {
-                            return made.write && std::ranges::any_of(declared[to], [&](const Declared& used) { return used.name == made.name && used.read; });
-                        });
-                        if (fed) feeds[from].push_back(to);
-                    }
+                std::map<std::string_view, std::vector<std::size_t>> readers;
+                for (std::size_t pass = 0; pass < count; ++pass)
+                    for (const Declared& use : declared[pass]) if (use.read) readers[use.name].push_back(pass);
+                for (std::size_t from = 0; from < count; ++from) {
+                    std::set<std::size_t> fed;
+                    for (const Declared& made : declared[from])
+                        if (made.write)
+                            if (const auto to = readers.find(made.name); to != readers.end()) fed.insert(to->second.begin(), to->second.end());
+                    fed.erase(from);
+                    feeds[from].assign(fed.begin(), fed.end());
+                }
                 std::vector<std::pair<std::size_t, std::size_t>> among;     // a pass, and which of its uses
                 for (std::size_t pass = 0; pass < count; ++pass)
                     for (std::size_t use = 0; use < declared[pass].size(); ++use) {
@@ -1844,7 +2019,7 @@ namespace kgraph
             restsBefore.clear();    // (what RestUnread keeps points into it)
             unreadBefore.clear();
             for (const auto& node : graph.nodes)
-                if (const auto it = built.find(node.id); it != built.end() && it->second.status.ok && it->second.pass) wanted.push_back(node.id);
+                if (const auto it = built.find(node.id); it != built.end() && it->second.Stands() && it->second.pass) wanted.push_back(node.id);
             // In the order of the passes they are part of: what is drawn first where what is used does not say. One
             // that is in no pass keeps its place among the rest of those.
             const auto place = [&](const std::string& id) {

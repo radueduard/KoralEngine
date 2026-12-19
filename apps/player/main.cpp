@@ -1,5 +1,5 @@
 // Runs a Koral Engine project on its own: `koral-play <project folder | scene file> [--frames N] [--no-vsync] [--validate] [--timings]
-// [--capture <node>[:<output>] <file>] [--debug-view <node>] [--rate N] [--screenshot <file.ppm>]`: an image captured as a .ppm,
+// [--check] [--offscreen] [--size <width>x<height>] [--settle] [--capture <node>[:<output>] <file>] [--debug-view <node>] [--rate N] [--screenshot <file.ppm>]`: an image captured as a .ppm,
 // a buffer (or any .bin) as its bytes; the screenshot, the window as it is shown — what the scripts show over it too.
 // A scene that shows nothing — no Screen, no ScreenFramebuffer, in its graph or a function it calls — runs with no window
 // and no display (a server's): offscreen, `--rate` frames a second (60), until it is stopped.
@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -23,7 +24,10 @@
 #include <app.h>
 #include <buffer.h>
 #include <commandBuffer.h>
+#include <context.h>
 #include <frameGraph.h>
+#include <log.h>
+#include <scheduler.h>
 
 #include <keditor/editor.h>
 #include <keditor/play.h>
@@ -56,16 +60,28 @@ int main(const int argc, char** argv)
     // layer is installed. It costs a fifth of a frame and more in a scene of many draws, so it is for whoever asks.
     bool validate = false;
     bool timings = false;   // --timings, with --frames: what the frames took, and what each pass of them did
+    bool offscreen = false; // --offscreen: what shows something too is run with no window and no display, its Screen --size
+    kor::UVec2 size { 1280, 720 };  // --size <width>x<height>: the window's, or with none the picture's
+    bool settle = false;    // --settle, with --frames: those frames start once every file it reads is read, and all of them are timed
     std::string captured, captureFile;  // --capture <node> <file.ppm>, with --frames: the node's picture after the last frame
     std::string debugView;              // --debug-view <node>: a DebugView shown, as an editor's scene view would show it
     std::string screenshot;             // --screenshot <file.ppm>, with --frames: the window as it was shown last
     kor::WindowPlatform platform = kor::WindowPlatform::eAuto;     // --platform x11 | wayland
+    // --check: run offscreen, with no window, until what it reads is read; then everything wrong with the scene is said,
+    // and the program ends with 1 when any of it is an error. For a build server.
+    bool check = false;
     double rate = 60.0;     // --rate: frames a second, run with no window — nothing waits for a display then
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frames = std::strtol(argv[++i], nullptr, 10);
         else if (std::strcmp(argv[i], "--no-vsync") == 0) vsync = false;
         else if (std::strcmp(argv[i], "--validate") == 0) validate = true;
         else if (std::strcmp(argv[i], "--timings") == 0) timings = true;
+        else if (std::strcmp(argv[i], "--settle") == 0) settle = true;
+        else if (std::strcmp(argv[i], "--offscreen") == 0) offscreen = true;
+        else if (std::strcmp(argv[i], "--size") == 0 && i + 1 < argc) {
+            if (std::sscanf(argv[++i], "%ux%u", &size.x, &size.y) != 2 || size.x == 0 || size.y == 0) { std::fprintf(stderr, "koral-play: --size takes <width>x<height>, as 1920x1080\n"); return 1; }
+        }
+        else if (std::strcmp(argv[i], "--check") == 0) check = true;
         else if (std::strcmp(argv[i], "--capture") == 0 && i + 2 < argc) { captured = argv[++i]; captureFile = argv[++i]; }
         else if (std::strcmp(argv[i], "--debug-view") == 0 && i + 1 < argc) debugView = argv[++i];
         else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshot = argv[++i];
@@ -105,18 +121,50 @@ int main(const int argc, char** argv)
 #endif
     // Nothing shown: no window, and no display asked for. A server's scene, which steps what its clients draw.
     const bool windowless = !keditor::Document::ShowsAnything(scene);
-    if (windowless) std::fprintf(stderr, "koral-play: '%s' shows nothing (no Screen): it runs with no window, %g frames a second\n", scene.filename().string().c_str(), rate);
+    if (windowless && !check) std::fprintf(stderr, "koral-play: '%s' shows nothing (no Screen): it runs with no window, %g frames a second\n", scene.filename().string().c_str(), rate);
     khost::Scripts scripts;
     scripts.WarmUp(project.directory);      // a Kotlin project's compiler, warmed while the window and the scene are made
-    kor::App app(kor::AppSettings { .platform = windowless ? kor::WindowPlatform::eNone : platform });
+    kor::App app(kor::AppSettings { .platform = windowless || check || offscreen ? kor::WindowPlatform::eNone : platform });
     if (!project.directory.empty()) project.Use();
     auto play = std::make_unique<keditor::PlayScene>(scene);
     keditor::PlayScene* running = play.get();
-    if (windowless) app.OpenOffscreen("Play", std::move(play), { .title = title, .extent = { 1, 1 } });
-    else app.Open("Play", std::move(play), { .title = title, .vsync = vsync });
+    if ((check || offscreen) && !windowless) app.OpenOffscreen("Play", std::move(play), { .title = title, .extent = size });
+    else if (windowless) app.OpenOffscreen("Play", std::move(play), { .title = title, .extent = { 1, 1 } });
+    else app.Open("Play", std::move(play), { .title = title, .extent = size, .vsync = vsync });
     if (!running->Error().empty()) { std::fprintf(stderr, "koral-play: %s\n", running->Error().c_str()); return 1; }
     if (!debugView.empty()) running->Doc().Runtime().ShowDebugView(debugView);
+    const std::uint64_t logged = kor::log::LastSequence();
     const auto document = [&]() -> keditor::Document* { return &running->Doc(); };
+    if (check) {
+        apps::RunFrames(app, scripts, document, std::max(frames, 30L));
+        // Meshes and pictures arrive when they are read: what draws them is looked at once they are there.
+        const auto until = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+        for (int settled = 0; settled < 10 && std::chrono::steady_clock::now() < until;) {
+            settled = document()->Runtime().Reading() == 0 ? settled + 1 : 0;
+            if (!app.Frame()) break;
+            scripts.Follow(document());
+        }
+        const auto& runtime = document()->Runtime();
+        auto warnings = runtime.Check();
+        if (runtime.Reading() > 0) warnings.push_back(std::format("{} files were still being read after two minutes", runtime.Reading()));
+        for (const auto& note : document()->Notes()) warnings.push_back(note);
+        for (const auto& tie : document()->OrderTies()) {
+            std::string what;
+            for (const auto& id : tie.shared) what += (what.empty() ? "" : ", ") + id;
+            warnings.push_back(std::format("{} and {} both write {}, and nothing says which runs first", tie.first, tie.second, what));
+        }
+        std::vector<std::string> errors;
+        const std::size_t following = runtime.Following(&errors);
+        // And what was logged as an error meanwhile: scripts that do not compile, or threw.
+        for (const auto& record : kor::log::HistorySince(logged))
+            if (record.level >= kor::log::Level::eError)
+                if (!std::ranges::contains(errors, record.message)) errors.push_back(record.message);
+        for (const auto& error : errors) std::printf("error: %s\n", error.c_str());
+        if (following > 0) std::printf("(and %zu node%s wired from those)\n", following, following == 1 ? "" : "s");
+        for (const auto& warning : warnings) std::printf("warning: %s\n", warning.c_str());
+        std::printf("%s: %zu error%s, %zu warning%s\n", title.c_str(), errors.size(), errors.size() == 1 ? "" : "s", warnings.size(), warnings.size() == 1 ? "" : "s");
+        return errors.empty() && runtime.Ok() ? 0 : 1;
+    }
     if (frames <= 0) {
         // With no window nothing paces the frames: they are spaced out, so that a server takes no more than it needs.
         std::function<void(long)> paced;
@@ -131,15 +179,30 @@ int main(const int argc, char** argv)
         apps::RunFrames(app, scripts, document, 0, paced);
         return 0;
     }
+    if (settle) {
+        // Meshes and pictures arrive as they are read, and what is built of them after that: a second with nothing left to read.
+        const auto opened = std::chrono::steady_clock::now();
+        auto quiet = opened;
+        while (std::chrono::steady_clock::now() - quiet < std::chrono::seconds(1)) {
+            if (!app.Frame()) return 1;
+            scripts.Follow(document());
+            if (document()->Reading() > 0) quiet = std::chrono::steady_clock::now();
+            if (std::chrono::steady_clock::now() - opened > std::chrono::minutes(2)) {
+                std::fprintf(stderr, "koral-play: %zu files were still being read after two minutes\n", document()->Reading());
+                return 1;
+            }
+        }
+        std::printf("settled after %.1f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - opened).count());
+    }
     const auto began = std::chrono::steady_clock::now();
     // The last few hundred are timed apart: by then whatever the scene had to read from files is read.
-    const long settled = std::max(frames - 300, 0L);
+    const long settled = settle ? 0 : std::max(frames - 300, 0L);
     auto settledAt = began;
     apps::RunFrames(app, scripts, document, frames, [&](const long i) { if (i == settled) settledAt = std::chrono::steady_clock::now(); });
     if (timings) {
         const double total = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
         const double last = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - settledAt).count() / static_cast<double>(frames - settled);
-        std::printf("the last %ld frames took %.2f ms each: %.0f a second\n", frames - settled, last, 1000.0 / last);
+        std::printf("the last %ld frames took %.3f ms each: %.0f a second\n", frames - settled, last, 1000.0 / last);
         const auto graph = running->Graph().Timing();
         std::printf("%ld frames, %.2f ms each: the graph's passes take the GPU %.2f ms, readying them %.2f ms, recording them %.2f ms\n",
                     frames, total / static_cast<double>(frames), graph.gpuMs, graph.prepareMs, graph.recordWallMs);
@@ -188,6 +251,7 @@ int main(const int argc, char** argv)
             captured = captured.substr(0, colon);
         } else runtime.Watch(captured);
         for (int i = 0; i < 16; ++i) app.Frame();
+        kor::Context::Scheduler().WaitIdle();     // frames in flight copy into what is read: half of one and half of the next, read before they end
         const auto peek = runtime.Watched(captured);
         const auto layout = peek ? kgraph::TexelLayoutOf(peek->format) : kgraph::TexelLayout {};
         if (peek && (!peek->image || layout.channels < 3 || captureFile.ends_with(".bin"))) {

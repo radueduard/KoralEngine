@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Post",
-  "description": "A picture as light made a picture as the display shows it: exposed by `exposure`, tone mapped (Narkowicz's fit of ACES) so that brighter than white rolls off rather than clipping, and encoded for the display's curve \u2014 into an image of eight bits a channel the window's size.",
+  "description": "Turns a picture of light into one the display can show. It multiplies by `exposure`, softens the brightest parts with an ACES curve, and encodes the colours for the display. The result is an 8-bit image the size of the window.",
   "tags": [
     "tonemap",
     "tone mapping",

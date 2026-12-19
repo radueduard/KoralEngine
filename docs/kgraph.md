@@ -163,7 +163,9 @@ whoever has the graph (`Graph::functions`, by name; a project's `functions/<name
 **FunctionInput** and **FunctionOutput** nodes are its edges. Each edge is a port of every call, by its `name`, in
 the order its `order` says (from 0; an edge that says none comes after, as the edges are on the function's page, top to
 bottom); its `kind` says what it carries: `eValue`,
-`eEntities` (what a Filter keeps some of), or a resource — `eMesh`, `eBuffer`, `eImage`, `eResource`. An input a
+`eEntities` (what a Filter keeps some of), or a resource — `eMesh`, `eBuffer`, `eImage`, `eResource`. Said exactly —
+`eNumber`, `eBool`, `eVector`, `eMatrix`, `eText`, `eList`, `eImageView`, `eFramebuffer`, `eSampler` — an editor draws no
+other wire to it. An input a
 call is given nothing at takes its `default`; an `eBuffer` given nothing is a small buffer of zeros made in the call's
 place, so that a buffer a function can do without — with a count of 0 beside it — may be left unwired.
 
@@ -458,7 +460,7 @@ is six views, six pipelines and six passes, each reading the level the turn befo
 
 A Repeat's `count` may be wired, from what gives a number of a node in no loop of its own: a ForEach's `count`, a value
 worked out. The loop is written out with one turn until the graph has run, then with as many turns as that gives (from
-0 to 256), and again whenever it gives another.
+0 to 4096), and again whenever it gives another.
 
 A **loop in a loop** is a Repeat wired from a loop: its `count` from that loop's `index`, or from a node of it. It is
 written out once for each turn of the outer (`columns [0]`, `columns [1]`), each a loop of its own, so that how many
@@ -510,7 +512,12 @@ another list. It goes on a wire like any value.
 
 There are two ways through one. **ForEachItem** is for values: its `item` is each thing, one at a time, what is wired from it is
 worked out once for each, and a BufferBuilder wired from that holds an element for each, however many. **Repeat** `over` it,
-and **Zip**, are for nodes: a view, a pipeline, a pass for each thing, up to 256.
+and **Zip**, are for nodes: a view, a pipeline, a pass for each thing, up to 4096; pipelines alike in all but what they are wired are one on the device.
+
+A list may have **nothing in it**: a scene with no lights. An Item of it is what its `otherwise` is, and with none, nothing —
+and what is wired from nothing rests: a view, a draw, until there is something. So does an Image whose size or layers are
+wired from a count that is 0. None of that is an error; `Status(id)->note` says so. An `index` past the end of a list that
+has things in it is one.
 
 A loop of values goes in another loop, and a Collect gathers the innermost its value follows, a list for each element of the
 one around it:
@@ -1661,8 +1668,20 @@ the image, the shader and every other pass alone. Moving a node rebuilds nothing
 `Status(id)->builds` counts builds.
 
 A node that fails keeps the error (`Status(id)->error`), and the framework's own report of the failure
-is kept out of the log, which a graph being edited would otherwise fill. Nodes wired to it fail with "wired to 'x', which
-failed", and everything else keeps running. A cycle is reported on the nodes in it.
+is kept out of the log, which a graph being edited would otherwise fill. Nodes wired to it fail with "comes from 'x', which
+failed" (`Status(id)->follows`), and everything else keeps running. A cycle is reported on the nodes in it.
+
+With `Runtime::SetKeepsWorking(true)`, as an editor has it, a node that can no longer be built **stands as it last
+worked**: it says what is wrong, and what is wired from it runs on. A half-written shader is then one node's to say, and
+the picture stays. `koral-play` runs without it: what fails is not drawn.
+
+What a wire carries is checked by one rule, `kgraph::Misfit`: an editor draws no wire it refuses, and a node given one all
+the same says so with both its ends — `'arrayLayers' takes a number, and is given a matrix, by 'layers'`.
+
+A pass that was built and can run for nothing, for something wrong with what it is wired, is a problem as a node that
+failed is: `Problems()` has it and `Ok()` is false. One that only waits — for a mesh being read, for entities — is not,
+and one that passes some of its entities by is among the `Warnings()`. `Check()` adds what is likely a mistake though it
+runs: a node nothing is wired from, a number given a vector, a loop with no turns. `koral-play --check` says them all.
 
 A resource is shared by the nodes and passes that use it and freed when the last one lets go, so taking
 a node out of the graph frees what it made.
@@ -1674,11 +1693,12 @@ it on the next frame.
 
 Passes are installed in the scene's `kor::FrameGraph`, which orders them by the resources they read and
 write. Where a pass sits in the node list doesn't matter. The frame graph runs two writers of the same
-resource in the order they were added, so kgraph adds a pass that only overwrites a resource (Clear)
-before one that reads and writes it (Dispatch on a read-write image). Two passes that both modify the
-same resource run in the order of the passes they are in, and within a pass in node-list order: usage
-does not say which is first. A pass that only overwrites goes before one that reads and writes only within one page,
-or when the overwriting page is the earlier one: what a later page clears, it clears after what an earlier page drew.
+resource in the order they were added, so kgraph adds them in this one: page by page, and within a page in node-list
+order. A pass that only overwrites a resource (a Clear, a Draw that clears) begins it anew, and those that read and write
+it after that — a Draw on top, a Dispatch on a read-write image — are between it and the next that overwrites it. So each
+turn of a loop that clears one depth and draws into it has the depth to itself until it is done. What reads and writes a
+resource and is listed before the first of its page to overwrite it still goes after that one: there is nothing before a
+Clear to draw on. What a later page clears, it clears after what an earlier page drew.
 Setup pages come first, so what setup does to a resource is done before anything a frame does to it.
 
 Which of two pages of the same rate runs first, where what they use does not say, is a **link**: `Graph::after`, each
@@ -1799,5 +1819,5 @@ Dispatch that writes them, and a wired image that some entity also holds is orde
   number is not zero: its target is not cleared, and stays as it was drawn last. Wired from one number, or true or
   false, it is that for every turn: an editor's ids are drawn only while something is picked (a **Selected**'s
   `present`) or a pick is asked of the frame (its `picking`).
-- A **Repeat** has up to 256 turns, a **Grid** up to 1,048,576 elements.
+- A **Repeat** or a **Zip** has up to 4096 turns, a **Grid** up to 1,048,576 elements.
 

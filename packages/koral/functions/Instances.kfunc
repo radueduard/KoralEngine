@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Instancing",
-  "description": "Many of one mesh, made on the GPU into one buffer — 20 bytes each, with a box round each 256 of them — and made again only when count, seed, extent, scale or jitter change: an Instancer's, wired from an Entity of it. A frame in which nothing changed runs three passes that do nothing.",
+  "description": "Scatters many copies of one mesh, made on the GPU from an entity's Instancer component. The copies are only made again when count, seed, extent, scale or jitter change. Each takes 20 bytes, and every 256 of them have a box to cull them by. Follow it with CullInstances.",
   "tags": [
     "instancer",
     "instances",

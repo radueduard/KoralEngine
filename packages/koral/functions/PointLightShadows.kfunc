@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Lighting",
- "description": "The point lights' shadow maps: a cube for each of the first `most` (up to 42), six faces of `size` each, every face a layer of `maps` \u2014 every entity with a Mesh among `entities` (but those of `without`) drawn as each face sees it; `each` lights' cubes drawn again a frame, one after another, and any light that moved at once. `matrices` is a buffer of the faces' matrices, the n-th light's six from 6n: what koral_shadows' KoralPointShadows reads, with `maps` and `compare`. A point light finds its cube by its kindIndex.",
+ "description": "Draws the shadow maps of the point lights: a cube of six faces for each of the first `most` lights, up to 42. Every entity with a Mesh in `entities` casts a shadow, except those with a component in `without`. `size` is the width of a face in pixels, and `each` is how many lights to redraw each frame. Wire `maps`, `matrices` and `compare` to the KoralPointShadows of koral_shadows.",
  "tags": [
   "shadows",
   "point light",

@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Instancing",
-  "description": "What CullInstances found too far for its mesh, drawn as points: each written into a buffer of the picture's pixels with an atomic max — the nearest wins — then laid over target wherever it is nearer than depth says the scene is. No triangles: a point is as wide as its instance looks (meshRadius, as CullInstances has it), up to four pixels. target needs eStorage, depth eSampled; reversedZ as the lens has it.",
+  "description": "Draws the points from CullInstances: instances too far away to need a mesh. Each is drawn over `target` as a dot of up to four pixels, wherever it is nearer than `depth`. `meshRadius` is the same as for CullInstances. `target` needs eStorage in its usage and `depth` needs eSampled.",
   "tags": [
     "instancer",
     "instances",

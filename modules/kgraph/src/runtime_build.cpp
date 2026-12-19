@@ -243,9 +243,11 @@ namespace kgraph
                         const std::string name = InputName(setting, argument, setting.repeatable ? index : -1);
                         const auto it = inputs.find(name);
                         if (it == inputs.end()) { open.push_back(call.arguments.size()); call.arguments.emplace_back(); continue; }
+                        used.insert(name);
+                        // (Null is nothing said: an input shown, and not given.)
+                        if (!it->second.resource && it->second.items.empty() && it->second.value.IsNull()) { open.push_back(call.arguments.size()); call.arguments.emplace_back(); continue; }
                         auto value = Convert(*argument.type, it->second);
                         if (!value) return Fail(std::format("'{}' {}", name, value.error()));
-                        used.insert(name);
                         given = true;
                         call.arguments.push_back(std::move(*value));
                     }
@@ -284,6 +286,29 @@ namespace kgraph
             return resource;
         }
 
+    auto Runtime::Impl::PipelineKey(const kb::Description& description, const Inputs& inputs) const -> std::string
+    {
+            std::string key(description.name);
+            for (const auto& [name, input] : inputs) {
+                // A parameter: whether it is the pipeline's or each draw's, and not what it is.
+                if (name.starts_with("param.")) { key += std::format("|{}{}", name, input.resource ? "" : "?"); continue; }
+                if (!input.resource) { key += std::format("|{}={}", name, input.value.ToJson()); continue; }
+                if (input.resource->kind != "Framebuffer" || !input.resource->handle) {
+                    key += std::format("|{}=@{}", name, input.resource->handle ? koral_resource_identity(input.resource->handle) : static_cast<const void*>(input.resource.get()));
+                    continue;
+                }
+                // A framebuffer: what kind of one, and not which.
+                const auto framebuffer = kor::capi::FramebufferOf(input.resource->handle);
+                key += std::format("|{}=x{}", name, static_cast<unsigned>(framebuffer->Samples()));
+                const auto add = [&](const kor::ResourceRef<const kor::ImageView>& view) { key += view.Get() ? "," + FormatName(view->SourceImage()->PixelFormat()) : std::string(",none"); };
+                for (const auto& color : framebuffer->ColorAttachments()) add(color.view);
+                key += ";";
+                add(framebuffer->DepthAttachment());
+                add(framebuffer->StencilAttachment());
+            }
+            return key + std::format("|debug {}", shaderDebug);
+        }
+
     auto Runtime::Impl::PipelineFor(const PipelineInfo& info, const kor::Mesh& mesh) -> Expected<kor::ResourceRef<const kor::GraphicsPipeline>>
     {
             const auto own = kor::ResourceRef<const kor::GraphicsPipeline>(kor::capi::GraphicsPipelineOf(info.resource->handle));
@@ -295,7 +320,7 @@ namespace kgraph
             auto& variants = *info.variants;
             if (!variants.description || !variants.layoutSetting) return Fail(fits);
             const std::string key = LayoutSignature(mesh.Layout());
-            if (const auto made = variants.made.find(key); made != variants.made.end())
+            if (const auto made = variants.made->find(key); made != variants.made->end())
                 return kor::ResourceRef<const kor::GraphicsPipeline>(kor::capi::GraphicsPipelineOf(made->second->handle));
             if (const auto failed = variants.failed.find(key); failed != variants.failed.end()) return Fail(failed->second);
             // The node's calls, with its mesh's layout where the node's was.
@@ -317,7 +342,7 @@ namespace kgraph
                 return Fail(why);
             }
             const auto pipeline = kor::ResourceRef<const kor::GraphicsPipeline>(kor::capi::GraphicsPipelineOf((*made)->handle));
-            variants.made[key] = std::move(*made);
+            (*variants.made)[key] = std::move(*made);
             return pipeline;
         }
 
@@ -631,6 +656,8 @@ namespace kgraph
 
     auto Runtime::Impl::BuildBuilder(const Node& node, const kb::Description& description, const Inputs& given, Built& out) -> Expected<void>
     {
+            if (description.name == "Framebuffer" && std::ranges::none_of(given, [](const auto& input) { return input.first.ends_with(".view") && input.second.resource; }))
+                return Fail("it has nothing to draw into: wire an ImageView to 'color[0].view', or to 'depthStencil.view'");
             // A Buffer given no `type` is where it is best kept: on the device, which only passes reach — unless the CPU
             // reaches it too (a script was handed it: ReachedFromTheCpu), when it is memory the CPU writes into.
             Inputs automatic;
@@ -916,8 +943,28 @@ namespace kgraph
                 calls->push_back({ constantSetting, { kb::Value::Of(constant.name), kb::Value::Of(std::move(bytes)) } });
             }
 
-            auto resource = BuildWith(description, node.id, constructor, *calls);
-            if (!resource) return Fail(resource.error());
+            // One like it there already is — another turn of its loop, another call of its function — is the same on the device.
+            const std::string key = PipelineKey(description, inputs);
+            std::shared_ptr<Resource> alike;
+            if (const auto shared = sharedPipelines.find(key); shared != sharedPipelines.end()) {
+                alike = shared->second.made.lock();
+                if (auto variants = shared->second.variants.lock(); alike && variants) info->variants->made = std::move(variants);
+                else alike = nullptr;
+            }
+            // What it is on the device is nobody's node: each node's is a handle onto it, holding it. (Were one node's the
+            // other's, a pipeline made again alike would be held by the one it is in place of, and hold it: neither let go.)
+            const bool made = !alike;
+            if (made) {
+                auto built = BuildWith(description, node.id, constructor, *calls);
+                if (!built) return Fail(built.error());
+                alike = std::move(*built);
+            }
+            auto mine = std::make_shared<Resource>();
+            mine->handle = koral_resource_borrow(alike->handle);
+            mine->kind = alike->kind;
+            mine->node = node.id;
+            mine->source = alike;
+            Expected<std::shared_ptr<Resource>> resource = std::move(mine);
             KoralResource* handle = (*resource)->handle;
             info->pipeline =
                 description.name == "ComputePipeline" ? kor::ResourceRef<const kor::Pipeline>(kor::capi::ComputePipelineOf(handle))
@@ -1049,6 +1096,10 @@ namespace kgraph
             }
             info->resource = *resource;
             // What it is made with, to be made again for a mesh of another vertex layout.
+            if (made) {
+                std::erase_if(sharedPipelines, [](const auto& entry) { return entry.second.made.expired(); });
+                sharedPipelines[key] = { alike, info->variants->made };
+            }
             if (description.name == "GraphicsPipeline") {
                 auto& variants = *info->variants;
                 variants.description = &description;
@@ -1294,7 +1345,7 @@ namespace kgraph
                 if (!sources.empty()) {
                     run->each = *sources.begin();
                     const auto found = built.find(run->each);
-                    if (found == built.end() || !found->second.status.ok || !found->second.listed) return Fail(std::format("'{}' is not built", run->each));
+                    if (found == built.end() || !found->second.Stands() || !found->second.listed) return Fail(std::format("'{}' is not built", run->each));
                     each = &found->second;
                 }
                 const auto classify = [&](const std::string& name) -> Source {
@@ -1421,6 +1472,7 @@ namespace kgraph
                 if ((*source)->screen) return Fail("'source' cannot be the screen");
                 if (lacks(**source, kor::Image::Usage::eTransferSrc)) return Fail("the source needs eTransferSrc among its usage, to be copied from");
                 const auto from = ImageRefOf(source->get());
+                if (from->Samples() != kor::SampleCount::e1) return Fail("the source has several samples a pixel, which a Blit does not copy: a Resolve makes them one");
                 kor::Blit how;
                 if (pick("filter", { "eNearest", "eLinear" }) == 1) how.filtering = kor::Filter::eLinear;
                 how.srcOffset = each3("sourceOffset", 0);
@@ -1433,15 +1485,32 @@ namespace kgraph
                 how.dstBaseArrayLayer = whole("destinationLayer");
                 how.layerCount = whole("layers", 1);
                 if (!wrong.empty()) return Fail(wrong);
-                if (how.srcMipLevel >= from->MipLevels()) return Fail(std::format("'sourceMip' is {}, and the source has {} mip levels", how.srcMipLevel, from->MipLevels()));
+                if (const std::string why = PastImage("source", *from, how.srcMipLevel, how.srcBaseArrayLayer, how.layerCount, how.srcOffset, how.srcExtent); !why.empty()) return Fail(why);
                 plan->uses.push_back({ MemberOf(from), true, false });
                 if ((*destination)->screen) {
                     plan->writesScreen = true;
-                    plan->record = [from, how](kor::CommandBuffer& cb, const PassContext& context) { cb.Blit(from, context.screen, how); };
+                    if (const std::string why = UnlikeIt(*from, nullptr); !why.empty()) return Fail(why);
+                    if (how.dstMipLevel > 0 || how.dstBaseArrayLayer > 0 || how.layerCount != 1 || how.dstOffset.z > 0 || (how.dstExtent.z != -1 && how.dstExtent.z != 1)) return Fail("the screen is one image: a level, a layer, a depth of it are not there to be written");
+                    if (how.dstExtent.x == 0 || how.dstExtent.y == 0) return Fail("'destinationExtent' is at least 1 each way");
+                    plan->record = [from, how](kor::CommandBuffer& cb, const PassContext& context) {
+                        // As much of it as the window has room for, at the scale it has: a window is whatever size it is made.
+                        kor::Blit fit = how;
+                        for (int axis = 0; axis < 2; ++axis) {
+                            const int room = static_cast<int>(context.screen->Extent()[axis]) - fit.dstOffset[axis];
+                            if (room <= 0) return;
+                            if (fit.dstExtent[axis] <= room) continue;
+                            const int whole = fit.srcExtent[axis] > 0 ? fit.srcExtent[axis] : static_cast<int>(std::max(1u, from->Extent()[axis] >> fit.srcMipLevel)) - fit.srcOffset[axis];
+                            fit.srcExtent[axis] = std::max(1, static_cast<int>(static_cast<kor::i64>(whole) * room / fit.dstExtent[axis]));
+                            fit.dstExtent[axis] = room;
+                        }
+                        cb.Blit(from, context.screen, fit);
+                    };
                 } else {
                     if (lacks(**destination, kor::Image::Usage::eTransferDst)) return Fail("the destination needs eTransferDst among its usage, to be copied to");
                     const auto to = ImageRefOf(destination->get());
-                    if (how.dstMipLevel >= to->MipLevels()) return Fail(std::format("'destinationMip' is {}, and the destination has {} mip levels", how.dstMipLevel, to->MipLevels()));
+                    if (to->Samples() != kor::SampleCount::e1) return Fail("the destination has several samples a pixel, which a Blit does not write");
+                    if (const std::string why = UnlikeIt(*from, to.Get()); !why.empty()) return Fail(why);
+                    if (const std::string why = PastImage("destination", *to, how.dstMipLevel, how.dstBaseArrayLayer, how.layerCount, how.dstOffset, how.dstExtent); !why.empty()) return Fail(why);
                     // A part of it written leaves the rest as it was: it is read as well.
                     const bool part = has("destinationOffset.x") || has("destinationOffset.y") || has("destinationExtent.x") || has("destinationExtent.y") || how.dstMipLevel > 0;
                     plan->uses.push_back({ MemberOf(to), part, true });
@@ -1468,6 +1537,7 @@ namespace kgraph
                 how.dstBaseArrayLayer = whole("destinationLayer");
                 how.layerCount = whole("layers", 1);
                 if (!wrong.empty()) return Fail(wrong);
+                if (const std::string why = PastImage("source", *from, how.srcMipLevel, how.srcBaseArrayLayer, how.layerCount, how.srcOffset, how.srcExtent); !why.empty()) return Fail(why);
                 plan->uses.push_back({ MemberOf(from), true, false });
                 if ((*destination)->screen) {
                     plan->writesScreen = true;
@@ -1476,6 +1546,7 @@ namespace kgraph
                     if (lacks(**destination, kor::Image::Usage::eTransferDst)) return Fail("the destination needs eTransferDst among its usage, to be resolved to");
                     const auto to = ImageRefOf(destination->get());
                     if (to->Samples() != kor::SampleCount::e1) return Fail("the destination is multisampled too: a resolve is onto an image of one sample a pixel");
+                    if (const std::string why = PastImage("destination", *to, how.dstMipLevel, how.dstBaseArrayLayer, how.layerCount, how.dstOffset, how.dstExtent); !why.empty()) return Fail(why);
                     plan->uses.push_back({ MemberOf(to), false, true });
                     plan->record = [from, to, how](kor::CommandBuffer& cb, const PassContext&) { cb.Resolve(from, to, how); };
                 }
@@ -2853,7 +2924,15 @@ namespace kgraph
                     const Value* which = number("index");
                     if (which && !which->Number()) return Fail("'index' is a number: which thing of the list, from 0");
                     const double index = which ? *which->Number() : static_cast<double>(items->size()) - 1.0;
-                    if (index < 0 || index >= static_cast<double>(items->size())) return Fail(std::format("there is no thing {} in a list of {}", index, items->size()));
+                    if (index < 0 || index >= static_cast<double>(items->size())) {
+                        // What it is otherwise; or, of a list with nothing in it, nothing.
+                        if (const auto otherwise = inputs.find("otherwise"); otherwise != inputs.end() && (otherwise->second.resource || !otherwise->second.items.empty() || !otherwise->second.value.IsNull())) {
+                            out.outputs["out"] = Output { otherwise->second.value, otherwise->second.resource, otherwise->second.items };
+                            return {};
+                        }
+                        if (items->empty()) { out.empty = true; out.status.note = "the list has nothing in it: give 'otherwise' what it is then"; return {}; }
+                        return Fail(std::format("there is no thing {} in a list of {}: they are numbered from 0 — 'otherwise' is what it is when there is none", index, items->size()));
+                    }
                     out.outputs["out"] = std::move((*items)[static_cast<std::size_t>(index)]);
                     return {};
                 }

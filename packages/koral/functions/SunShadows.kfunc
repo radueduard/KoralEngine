@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Shadows",
-  "description": "A sun's shadow maps, four cascades of `size` each in one atlas two by two: every entity with a Mesh among `entities` (but those of `without`) drawn as each cascade sees it, and only again when what it would draw has changed. `cascades` is a buffer whose first four matrices are the cascades' and `matrices` the same four, for leaving out what a cascade cannot see: a ShadowCascades node's `matrices`.",
+  "description": "Draws a directional light's shadow maps: four cascades of `size` pixels in one image. Every entity with a Mesh in `entities` casts a shadow, except those with a component in `without`. A cascade is only redrawn when something in it changes. `matrices` takes the `matrices` of a ShadowCascades, and `cascades` is a buffer that starts with the same four.",
   "tags": [
     "shadow",
     "shadows",

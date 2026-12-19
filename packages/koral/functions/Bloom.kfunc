@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Post",
-  "description": "What is brighter than `threshold` in a picture bleeds light round it: the picture filtered down a chain of six images each half the last, then back up it, and the top of that added to the picture in place, times `strength`. Put it before tone mapping. `sampler` filters linearly.",
+  "description": "Makes the bright parts of a picture glow. What is brighter than `threshold` is blurred over six smaller images and added back to the picture, times `strength`. Use it before tone mapping. `sampler` must filter linearly.",
   "tags": [
     "bloom",
     "glow",

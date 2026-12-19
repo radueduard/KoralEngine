@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "Temporal antialiasing: the picture blended with what this made the frame before, where each pixel was then \u2014 worked out of `depth` and `viewProjection` (without the jitter) and the frame before's \u2014 held to the colours round it now, so that what moved leaves no trail. Draw with a Jitter's `jittered` projection for it to settle into a picture seen between the pixels. `blend` is how much of this frame goes in: 0.1, a tenth.",
+ "description": "Temporal antialiasing: smooths edges by blending this frame with the ones before. It finds where each pixel was last frame from `depth` and `viewProjection`, which must be without the jitter. Draw the scene with a Jitter's `jittered` projection. `blend` is how much of the new frame to use: 0.1 is a tenth.",
  "tags": [
   "taa",
   "temporal",

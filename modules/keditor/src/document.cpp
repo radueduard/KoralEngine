@@ -1694,6 +1694,9 @@ namespace keditor
 
     std::vector<std::string> Document::PasteNodes(std::vector<kgraph::Node> nodes, const double x, const double y, const std::string* pass)
     {
+        // Each once, though it be named twice: two nodes of one name are a scene that is written and never read again.
+        std::set<std::string> given;
+        std::erase_if(nodes, [&](const kgraph::Node& node) { return !given.insert(node.id).second; });
         std::vector<std::string> made;
         if (nodes.empty()) return made;
         kgraph::Graph graph = Graph();
@@ -2625,14 +2628,26 @@ namespace keditor
         if (_runtime->AssetDirectory().empty()) SetAssetDirectory(std::filesystem::absolute(path).parent_path().parent_path() / "assets");
         std::error_code ec;
         if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
-        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        // Written beside it and put in its place once it is whole: stopped halfway, what was there before still is.
+        const std::filesystem::path file = std::filesystem::is_symlink(path, ec) ? std::filesystem::weakly_canonical(path, ec) : path;
+        std::filesystem::path beside = file;
+        beside += ".saving";
+        std::ofstream out(beside, std::ios::binary | std::ios::trunc);
         if (!out) { error = std::format("'{}' cannot be written", path.string()); return false; }
         StoreImportSettings();
         // Its pages' order saved as links: what the list's order made of it, the graph's own from now on.
         SettleOrder();
         // Its files kept by their IDs: moved or renamed, they are still its.
         out << (_assets ? kasset::ToIds(ToJson(), *_assets) : ToJson());
-        if (!out.flush()) { error = std::format("'{}' could not be written whole", path.string()); return false; }
+        const bool whole = static_cast<bool>(out.flush());
+        out.close();
+        if (whole) std::filesystem::rename(beside, file, ec);
+        if (!whole || ec) {
+            std::error_code ignored;
+            std::filesystem::remove(beside, ignored);
+            error = std::format("'{}' could not be written whole", path.string());
+            return false;
+        }
         _saved = _revision;
         return true;
     }
@@ -3015,6 +3030,41 @@ namespace keditor
         return ReadAbout(found.empty() ? FunctionsDirectory() / file : found);
     }
 
+    std::pair<std::vector<kgraph::Port>, std::vector<kgraph::Port>> Document::FunctionPorts(const std::string_view name) const
+    {
+        std::pair<std::vector<kgraph::Port>, std::vector<kgraph::Port>> ports;
+        const std::filesystem::path file = FunctionFile(name);
+        kgraph::Graph function;
+        std::string error;
+        if (file.empty() || !ReadFunction(file, function, error)) return ports;
+        std::vector<const kgraph::Node*> edges;
+        for (const auto& node : function.nodes) if (node.type == "FunctionInput" || node.type == "FunctionOutput") edges.push_back(&node);
+        const auto orderOf = [](const kgraph::Node* edge) {
+            const auto it = edge->inputs.find("order");
+            const double* order = it == edge->inputs.end() ? nullptr : it->second.value.Number();
+            return order ? *order : 1.0e9;
+        };
+        std::ranges::stable_sort(edges, [&](const auto* a, const auto* b) {
+            if (orderOf(a) != orderOf(b)) return orderOf(a) < orderOf(b);
+            return a->y != b->y ? a->y < b->y : a->x < b->x;
+        });
+        for (const auto* edge : edges) {
+            const std::string* called = TextOf(*edge, "name");
+            const std::string* kind = TextOf(*edge, "kind");
+            const bool input = edge->type == "FunctionInput";
+            kgraph::Port port = kgraph::FunctionPort(called ? *called : edge->id, kind ? *kind : "eValue");
+            const auto initial = edge->inputs.find("default");
+            port.optional = input && initial != edge->inputs.end() && !initial->second.value.IsNull();
+            port.doc = port.type == "Anything" || port.type == "Resource" ? "Any resource." : std::format("Type: {}.", port.type);
+            if (port.optional) {
+                port.initial = initial->second.value;
+                if (const std::string text = initial->second.value.ToJson(); text.size() <= 40) port.doc += std::format(" {} when not given.", text);
+            }
+            (input ? ports.first : ports.second).push_back(std::move(port));
+        }
+        return ports;
+    }
+
     std::vector<kgraph::Preset> Document::Presets() const
     {
         std::vector<kgraph::Preset> presets = _runtime->Presets();
@@ -3024,8 +3074,8 @@ namespace keditor
             call.type = "Function";
             const FunctionAbout about = AboutFunction(name);
             const std::string what = about.description.empty() ? std::string() : about.description + " ";
-            call.doc = IsEngineFunction(name) ? std::format("{}A call of the engine's function {}: its nodes, as one. Pressed twice, it is opened; changed, it is saved as the project's own.", what, name)
-                                              : std::format("{}A call of the project's function {}: its nodes, as one. Pressed twice, it is opened.", what, name);
+            call.doc = IsEngineFunction(name) ? std::format("{}This is the engine's function {}. Double-click its node to open it; if you change it, the project gets its own copy.", what, name)
+                                              : std::format("{}This is the project's function {}. Double-click its node to open it.", what, name);
             call.group = about.purpose;
             for (const auto& tag : about.tags) call.keywords += (call.keywords.empty() ? "" : " ") + tag;
             call.inputs = { { "function", kgraph::Value(name) } };
@@ -3037,6 +3087,7 @@ namespace keditor
     void Document::WithFunctions(kgraph::Graph& graph)
     {
         graph.functions.clear();
+        graph.unreadFunctions.clear();
         std::vector<const kgraph::Graph*> look { &graph };
         while (!look.empty()) {
             const kgraph::Graph* of = look.back();
@@ -3044,7 +3095,7 @@ namespace keditor
             for (const auto& node : of->nodes) {
                 if (node.type != "Function") continue;
                 const std::string* name = TextOf(node, "function");
-                if (!name || graph.functions.contains(*name)) continue;
+                if (!name || graph.functions.contains(*name) || graph.unreadFunctions.contains(*name)) continue;
                 // The project's, or — when it has none so called — a module's, or the engine's.
                 const std::filesystem::path file = FunctionFile(*name);
                 std::error_code ec;
@@ -3054,7 +3105,11 @@ namespace keditor
                 if (!cached.second || cached.first != written) {
                     kgraph::Graph read;
                     std::string error;
-                    if (!ReadFunction(file, read, error, _assets.get())) { _notes.push_back(error); continue; }
+                    if (!ReadFunction(file, read, error, _assets.get())) {
+                        // Its calls say so, each on itself.
+                        graph.unreadFunctions[*name] = error;
+                        continue;
+                    }
                     cached = { written, std::make_shared<const kgraph::Graph>(std::move(read)) };
                 }
                 graph.functions[*name] = cached.second;
@@ -3097,8 +3152,9 @@ namespace keditor
             for (const auto& port : _runtime->OutputsOf(origin(source)))
                 if (port.name == output) {
                     if (port.kind == kgraph::PortKind::eResource)
-                        return port.type == "Mesh" ? "eMesh" : port.type == "Buffer" || port.type == "BufferView" ? "eBuffer" : port.type == "Image" || port.type == "ImageView" ? "eImage" : "eResource";
-                    return port.type == "entities" ? "eEntities" : "eValue";
+                        return port.type == "Mesh" ? "eMesh" : port.type == "Buffer" || port.type == "BufferView" ? "eBuffer" : port.type == "Image" || port.type == "ImageView" ? "eImage"
+                            : port.type == "Framebuffer" ? "eFramebuffer" : port.type == "Sampler" ? "eSampler" : "eResource";
+                    return port.type == "entities" ? "eEntities" : port.type == "matrix" ? "eMatrix" : "eValue";
                 }
             return "eValue";
         };

@@ -4332,3 +4332,27 @@ TEST_F(EditorTest, ModulesSayWhatTheyAreMadeForAndTheEnginesAreByName) {
     for (const auto& module : Session().CurrentProject().Imported(&none)) EXPECT_EQ(module.library, keditor::Project::LibraryVersion()) << module.name;
     EXPECT_TRUE(none.empty()) << ::testing::PrintToString(none);
 }
+
+/** What is said of a node in the dialog stays in the dialog, however much it is, and a call says what its function takes. */
+TEST_F(EditorTest, WhatANodeIsIsReadInsideTheDialog)
+{
+    scene::MakeProject("about");
+    Open();
+    scene::BuildGraph(Doc());
+    (void)scene::BuildEntities(Doc());
+    ASSERT_TRUE(Shows("Quarter 1"));
+    const auto& view = *Session().graphView;
+    const kor::Vec2 nowhere = view.origin + kor::Vec2(view.size.x * 0.5f, view.size.y * 0.5f + 150.f);
+    for (const std::string name : { "Sampler", "Draw", "CullInSight", "CullInstances" }) {
+        RightClick(nowhere);
+        Click(nowhere + kor::Vec2(40.f, 6.f + 18.f));
+        for (const char c : name) { editor->SceneInput().FeedText(std::u32string(1, static_cast<char32_t>(c))); Frame(); }
+        for (int i = 0; i < 3; ++i) Frame();
+        ASSERT_TRUE(Shows("Add " + name)) << name;
+        EXPECT_TRUE(Shows("Gives") || name == "Draw") << name;
+        if (name == "CullInSight") EXPECT_TRUE(Shows("viewProjection")) << "what the function takes, not only that it is a call";
+        Sheet("about-" + name);
+        Click({ 100.f, 880.f });     // beside the dialog: it is shut
+        ASSERT_FALSE(Shows("Add a node"));
+    }
+}

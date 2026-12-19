@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Lighting",
- "description": "The sky as the air makes it (Hillaire's): each frame, how much light gets through the air (`transmittance`), what is scattered more than once (`multiScattering`), the sky seen from the eye (`skyView`), and of them `light` \u2014 a buffer of one KoralSkyLight: the sky's colours over the zenith, round the horizon and off the ground, and the sun's once the air has had it, the clouds over the sky counted. The sun travels along `sunDirection`, of `sunColor` (linear, times its intensity) above the air; the eye is at `eye` (metres), seeing through `inverseViewProjection`. `view`, `air` and `clouds` are the blocks Sky and Fog take.",
+ "description": "Works out the sky's light for a given sun, the way the air scatters it. It makes the tables that Sky and Fog read (`transmittance`, `multiScattering`, `skyView`), and `light`, the colours of the sky and the sun for lighting the scene. `sunDirection` is the way the sunlight travels, `sunColor` is linear and multiplied by intensity, and `eye` is the camera's position in metres. Wire `view`, `air` and `clouds` on to Sky and Fog.",
  "tags": [
   "atmosphere",
   "sky",

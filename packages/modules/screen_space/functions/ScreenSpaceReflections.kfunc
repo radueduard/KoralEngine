@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Lighting",
- "description": "What each pixel mirrors of the picture: a ray from its place (`depth`, back through `inverseViewProjection`) about its normal (`normals`, in the world), marched `steps` steps as far as `maxDistance` metres, refined where it passes behind what is drawn and hit if within `thickness` of it. `reflected` is its colour, of `picture`, and in its alpha how sure it is \u2014 less toward the picture's edges and the further it went: what is to be blended over a probe's.",
+ "description": "Reflections of what is already in the picture. A ray from each pixel, along `normals` and `depth`, is followed for up to `maxDistance` metres in `steps` steps; it hits a surface within `thickness` behind it. `reflected` holds the colour, with how reliable it is in alpha: blend it over another reflection, such as an environment map.",
  "tags": [
   "reflections",
   "ssr",

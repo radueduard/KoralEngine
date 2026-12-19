@@ -204,6 +204,7 @@ namespace keditor
             _interfaces.Clear(Graph());
             _before = std::move(_runtime);
             _runtime = std::make_unique<kgraph::Runtime>(Graph(), &document.World(), document.Runtime());
+            _runtime->SetKeepsWorking(document.Runtime().KeepsWorking());
             _following = &document;
             _seen = 0;
         }

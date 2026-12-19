@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A noisy picture \u2014 traced, sampled once a pixel \u2014 smoothed but at its edges: four steps of an \u00e0-trous filter (1, 2, 4 and 8 pixels apart, a B3 spline's weights), each neighbour counting as it is near in `depth` and faces as the same way (`normals`, xyz -1 to 1), and by its colour (`range`, 0 for not). `denoised` is it, RGBA16F.",
+ "description": "Removes noise from a picture, such as a ray traced one, while keeping its edges. It blends pixels with similar `depth` and `normals`, and with similar colours when `range` is not 0. The result, `denoised`, is RGBA16F.",
  "tags": [
   "denoise",
   "a-trous",

@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Sort and scan",
-  "description": "Keys and their values sorted by key on the GPU, stably, four bits a turn.",
+  "description": "Sorts keys and their values by key, on the GPU. Equal keys keep their order.",
   "tags": ["sort", "radix", "order", "keys"],
   "graph": {
     "kgraph": 1,

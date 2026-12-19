@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture of light blurred as a camera's lens would: each pixel's circle of confusion from its `depth` (a perspective's, `near` to `far`, `reversed` or not) for a lens of `focalLength` metres at `fStop` focused `focus` metres away, and a disc of taps as wide \u2014 no wider than `most` of the picture's height. What is in focus does not bleed into what is behind it. `focused` is it, and `circles` each pixel's circle.",
+ "description": "Blurs what is out of focus, as a camera lens does. `focus` is the distance that is sharp, in metres; `focalLength` (metres) and `fStop` set how strong the blur is, and `most` limits it as a fraction of the picture's height. `near`, `far` and `reversed` describe `depth`. The result is `focused`; `circles` holds the size of each pixel's blur.",
  "tags": [
   "depth of field",
   "dof",

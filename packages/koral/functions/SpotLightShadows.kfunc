@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Lighting",
- "description": "The spots' shadow maps: one of `size` for each of the first `most` (up to 64), a layer of `maps` each \u2014 every entity with a Mesh among `entities` (but those of `without`) drawn as each spot sees it, as wide as its cone and as far as its range; `each` spots' maps drawn again a frame, one after another, and any that moved at once. `matrices` is a buffer of the maps' matrices: what koral_shadows' KoralSpotShadows reads, with `maps` and `compare`. A spot finds its map by its kindIndex.",
+ "description": "Draws the shadow maps of the spot lights: one for each of the first `most` lights, up to 64. Every entity with a Mesh in `entities` casts a shadow, except those with a component in `without`. `size` is the width of a map in pixels, and `each` is how many lights to redraw each frame. Wire `maps`, `matrices` and `compare` to the KoralSpotShadows of koral_shadows.",
  "tags": [
   "shadows",
   "spot light",

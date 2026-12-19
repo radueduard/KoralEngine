@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture blurred as wide as `levels` halvings: the dual filter (Bj\u00f8rge's), down a chain of pictures each half the last and back up it. `blurred` is the top of the way up: half the picture's size, to be read with a linear sampler.",
+ "description": "A very wide and cheap blur. The picture is halved `levels` times and enlarged again. The result, `blurred`, is half the picture's size: read it with a linear sampler.",
  "tags": [
   "blur",
   "dual filter",

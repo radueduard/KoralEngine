@@ -67,6 +67,16 @@ namespace kgraph
      */
     [[nodiscard]] Value Conform(const Value& value, Shape shape);
 
+    struct Port;
+    /**
+     * @brief Why what @p from gives is not what @p to takes — "it takes a number, and is given a matrix" — or nothing,
+     *        when a wire may go from the one to the other: a resource to what takes one of its kind (a view of an image
+     *        where an image goes), a value to what can be made of one of its type (a number where a vector goes is each of
+     *        its members). What is of any type, or not known, is taken at its word. The one rule of an editor, which draws
+     *        no such wire, of a check of a graph, and of a node as it is built.
+     */
+    [[nodiscard]] std::string Misfit(const Port& from, const Port& to);
+
     enum class PortKind : std::uint8_t {
         eValue,     ///< A Value: given on the node, or wired from a node that works one out.
         eResource,  ///< A GPU object: always wired, from the node that makes it.
@@ -138,6 +148,8 @@ namespace kgraph
         eScene = 3,         ///< What is read of the scene's entities, and assembled of them: who, where, their meshes packed, a scene for rays.
         eTechnique = 4,     ///< A way of drawing or working, whole: a function's call — bloom, a sort, the sun's shadows.
     };
+    /** @brief The port a FunctionInput or FunctionOutput of kind @p kind (eValue, eEntities, eMesh, eBuffer, eImage, eResource) is. */
+    [[nodiscard]] Port FunctionPort(std::string name, std::string_view kind, std::string doc = {});
     /** @brief What a level is called, for an editor: "value", "resource", "command", "scene", "technique". */
     [[nodiscard]] std::string_view LevelName(Level level);
 

@@ -33,6 +33,14 @@ A scene with no Screen and no ScreenFramebuffer — in its graph, or in a functi
 stopped. That is a server's scene; see [networking](networking.md). The same page says how one project is open in
 several editors at once, each scene changed by one of them.
 
+`--offscreen` runs a scene that does show something the same way, with no window and no display: its Screen is a
+picture of the size `--size <width>x<height>` says (1280x720; a window's size too). With `--frames N` the program ends
+after so many frames, and with `--settle` those are counted once every file the scene reads has been read, so what is
+measured is the scene and not its loading. `--timings` says what the frames took and `--capture <node> <file.ppm>`
+writes a node's picture: together, a benchmark or a picture test that opens nothing. Frames overlap on the GPU, and a
+pass that waits for the frame before is charged for the wait: compare scenes by what their frames take, with the GPU
+the one that is waited for, rather than by what `--timings` says of one pass.
+
 ## The panels
 
 | Panel | |
@@ -630,6 +638,14 @@ while the scene plays: in `koral-play`, and in the editor after Run.
 Forward+, made with nodes (`forward-plus` in the projects folder, `KORAL_ENGINE_PROJECTS` — `%USERPROFILE%\KoralProjects` on Windows and `/mnt/w/EngineProjects` elsewhere, unless the build says otherwise; see `samples/forward-plus/README.md`). Both take `--validate` to run with Vulkan's
 validation layer, which they otherwise leave out: it costs a fifth of a frame and more in a scene of many draws.
 `koral-play --frames N --timings` says what the frames took and what each pass of them did.
+
+`koral-play <project> --check` looks for what is wrong with a project: it opens no window and needs no display, waits for
+what the scene reads, and says every **error** — a node that failed, a pass that runs for nothing, scripts that did not compile or threw — and every **warning**:
+entities passed by, nodes nothing is wired from, loops with no turns, pages nothing puts in order. It ends with 1 when
+there is an error and 0 when there is none, so a build server can run it.
+
+While a scene is edited, a node that fails stands as it last worked, with what is wrong said on it: the picture stays while
+a shader is half written. `koral-play` draws nothing for it.
 
 ## How abstract a node is
 

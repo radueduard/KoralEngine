@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "Lines drawn over a picture where what is seen breaks: a step in `depth` of more than `depthEdge` of how far it is, or a turn of its `normals` (xyz) of more than `normalEdge` (1 - the cosine), `width` pixels wide, of `color` (its alpha how much). `outlined` is it, RGBA16F.",
+ "description": "Draws outlines over a picture, where the depth or the surface direction changes sharply. `depthEdge` and `normalEdge` set how big a change counts, `width` is in pixels, and the alpha of `color` sets how strong the lines are. The result, `outlined`, is RGBA16F.",
  "tags": [
   "outline",
   "edges",

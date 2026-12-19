@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture of light blurred along the way each pixel moved across it since the frame before as the camera moved: from its `depth` and `currentToPrevious` (the frame before's viewProjection after this frame's inverse, as TAA's), `taps` along it, `strength` times as long. What moves by itself is not blurred. `blurred` is it.",
+ "description": "Blurs a picture along the camera's movement. It finds where each pixel was last frame from `depth` and `currentToPrevious`: last frame's viewProjection times the inverse of this frame's. `taps` is the number of samples and `strength` the length of the blur. Objects that move on their own are not blurred. The result is `blurred`.",
  "tags": [
   "motion blur",
   "camera motion",

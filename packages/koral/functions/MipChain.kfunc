@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture's mip chain: `levels` levels (RGBA16F), the first a copy of the picture and each after the average of what it halves of the one before. What a blur by distance, a glossy reflection or an exposure reads at the level that suits it.",
+ "description": "Copies a picture and fills in its smaller mip levels. Each level is the average of the one before, in RGBA16F. Use it for blurs, glossy reflections or exposure, which read whichever level suits them.",
  "tags": [
   "mips",
   "mipmap",

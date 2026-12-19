@@ -114,40 +114,42 @@ namespace kgraph::random
         const std::array<About, 16>& Abouts()
         {
             static const Input p { "p", 0.5, "The chance of a success, 0 to 1." };
-            static const Input scale { "scale", 1, "How spread it is: above 0." };
-            static const Input location { "location", 0, "Where it is most likely." };
+            static const Input scale { "scale", 1, "How spread out the numbers are. Above 0." };
+            static const Input location { "location", 0, "The most likely value." };
             static const std::array<About, 16> abouts { {
-                { "RandomUniform", "Every number from min to max as likely: a float never max itself, a whole number each from min to max, both included.",
-                  "uniform range between flat even dice", { { "min", 0, "The least it gives." }, { "max", 1, "The most it gives." } } },
-                { "RandomNormal", "The bell curve: most near the mean, fewer the further from it, a deviation away two in three.", "normal gaussian bell gauss",
-                  { { "mean", 0, "Where the bell is." }, { "stddev", 1, "How wide the bell is: 0 or more." } } },
-                { "RandomLognormal", "e to the power of a normal number: never below 0, with a long tail above. A size, a price.", "lognormal log normal skewed size",
-                  { { "mean", 0, "Where its logarithm's bell is." }, { "stddev", 1, "How wide its logarithm's bell is: 0 or more." } } },
-                { "RandomExponential", "How long until something that happens lambda times a unit happens: a wait.", "exponential wait time decay arrival",
-                  { { "lambda", 1, "How many times it happens a unit: above 0. The wait is 1 / lambda on average." } } },
-                { "RandomGamma", "A sum of shape waits, each scale long on average.", "gamma waits shape scale",
-                  { { "shape", 1, "How many waits it sums: above 0, and not only whole." }, scale } },
-                { "RandomWeibull", "How long until something wears out or fails.", "weibull failure lifetime wear",
-                  { { "shape", 1, "Above 0: below 1 what fails early, above it what wears out." }, scale } },
-                { "RandomExtremeValue", "The largest of many numbers (Gumbel): a flood's height, a year's hottest day.", "extreme value gumbel largest maximum",
+                { "RandomUniform", "A random number between min and max, every value equally likely. Whole numbers include both min and max.",
+                  "uniform range between flat even dice", { { "min", 0, "The smallest number." }, { "max", 1, "The largest number." } } },
+                { "RandomNormal", "A random number from a normal distribution (the bell curve): most are near the mean. About two in three are within one standard "
+                                  "deviation of it.", "normal gaussian bell gauss",
+                  { { "mean", 0, "The average, where the curve is highest." }, { "stddev", 1, "The standard deviation: how spread out the numbers are. 0 or more." } } },
+                { "RandomLognormal", "A random number whose logarithm is normally distributed. It is always above 0, with a few values much larger than the rest, as "
+                                     "sizes and prices often are.", "lognormal log normal skewed size",
+                  { { "mean", 0, "The average of the number's logarithm." }, { "stddev", 1, "The standard deviation of the number's logarithm. 0 or more." } } },
+                { "RandomExponential", "A random waiting time between events that happen `lambda` times a unit on average.", "exponential wait time decay arrival",
+                  { { "lambda", 1, "How many events there are in one unit of time, above 0. The average wait is 1 / lambda." } } },
+                { "RandomGamma", "A random number from a gamma distribution: the total of `shape` waiting times, each `scale` long on average.", "gamma waits shape scale",
+                  { { "shape", 1, "How many waits are added up. Above 0, and it can be a fraction." }, scale } },
+                { "RandomWeibull", "A random lifetime from a Weibull distribution: how long something lasts before it fails.", "weibull failure lifetime wear",
+                  { { "shape", 1, "Above 0. Below 1, most fail early; above 1, they wear out with age." }, scale } },
+                { "RandomExtremeValue", "A random number from an extreme value (Gumbel) distribution: the largest of many measurements, such as a year's highest flood.", "extreme value gumbel largest maximum",
                   { location, scale } },
-                { "RandomCauchy", "A bell with tails so heavy it has no mean: half within a scale of where it is, and some very far.", "cauchy lorentz heavy tail",
+                { "RandomCauchy", "A random number from a Cauchy distribution: like a bell curve, but very large and very small values are common.", "cauchy lorentz heavy tail",
                   { location, scale } },
-                { "RandomChiSquared", "A sum of degrees squared normal numbers.", "chi squared chi2 sum squares",
-                  { { "degrees", 1, "How many it sums: above 0." } } },
-                { "RandomStudentT", "A normal number divided by how sure degrees samples make it: a bell with heavier tails.", "student t heavy",
-                  { { "degrees", 1, "Degrees of freedom, above 0: the more, the nearer a normal bell." } } },
-                { "RandomFisherF", "The ratio of two chi-squared numbers, each over its degrees.", "fisher f snedecor ratio",
+                { "RandomChiSquared", "A random number from a chi-squared distribution: the sum of the squares of `degrees` normal numbers.", "chi squared chi2 sum squares",
+                  { { "degrees", 1, "The degrees of freedom: how many squares are added up. Above 0." } } },
+                { "RandomStudentT", "A random number from Student's t distribution: a bell curve with more values far from the middle.", "student t heavy",
+                  { { "degrees", 1, "The degrees of freedom, above 0. The more there are, the closer it is to a normal distribution." } } },
+                { "RandomFisherF", "A random number from an F distribution: the ratio of two chi-squared numbers, each divided by its degrees of freedom.", "fisher f snedecor ratio",
                   { { "degrees", 1, "The numerator's degrees of freedom, above 0." }, { "denominatorDegrees", 1, "The denominator's degrees of freedom, above 0." } } },
-                { "RandomBernoulli", "1 with chance p, else 0: a coin.", "bernoulli coin flip chance yes no", { p } },
-                { "RandomBinomial", "How many of trials tries succeed, each with chance p.", "binomial successes trials count",
-                  { { "trials", 1, "How many tries: a whole number, 0 or more." }, p } },
-                { "RandomNegativeBinomial", "How many tries fail before successes of them succeed, each with chance p.", "negative binomial pascal failures",
-                  { { "successes", 1, "How many successes it waits for: above 0." }, { "p", 0.5, "The chance of a success: above 0, to 1." } } },
-                { "RandomGeometric", "How many tries fail before one succeeds, each with chance p.", "geometric failures first success",
+                { "RandomBernoulli", "1 with a chance of p, otherwise 0. Like tossing a coin.", "bernoulli coin flip chance yes no", { p } },
+                { "RandomBinomial", "How many of a number of tries succeed, when each has a chance of p.", "binomial successes trials count",
+                  { { "trials", 1, "How many tries there are: a whole number, 0 or more." }, p } },
+                { "RandomNegativeBinomial", "How many tries fail before a given number of them succeed, when each has a chance of p.", "negative binomial pascal failures",
+                  { { "successes", 1, "How many successes to wait for. Above 0." }, { "p", 0.5, "The chance of a success: above 0, to 1." } } },
+                { "RandomGeometric", "How many tries fail before the first one succeeds, when each has a chance of p.", "geometric failures first success",
                   { { "p", 0.5, "The chance of a success: above 0, to 1." } } },
-                { "RandomPoisson", "How many times something that happens lambda times a unit happens in one: raindrops on a tile, calls in an hour.",
-                  "poisson count events occurrences", { { "lambda", 1, "How many times it happens a unit, on average: 0 or more." } } },
+                { "RandomPoisson", "How many times something happens in one unit of time, when it happens `lambda` times on average.",
+                  "poisson count events occurrences", { { "lambda", 1, "How many times it happens on average. 0 or more." } } },
             } };
             return abouts;
         }

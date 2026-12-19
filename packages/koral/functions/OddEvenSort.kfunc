@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Sort and scan",
-  "description": "Elements of any type that is IComparable a little nearer sorted on the GPU, in place, and stably: each phase meets each element with its neighbour. What is nearly sorted stays so with a few phases a frame; sorted whole, it takes as many phases as there are elements, and a call has 256 at most. phases is given on the call. Wire start from a count of frames when phases is odd, or the same pairs are met each frame. type is what the buffer holds: a shader's float or uint, or a module's struct as module.Type.",
+  "description": "Sorts a buffer on the GPU a little each frame, in place. It suits buffers that are nearly sorted already, and equal elements keep their order. Each phase compares neighbours, and `phases` says how many to run: a full sort takes as many as there are elements, up to 256. When `phases` is odd, wire `start` from a frame count. `type` is float, uint or a struct that implements IComparable, as module.Type.",
   "tags": [
     "sort",
     "odd",

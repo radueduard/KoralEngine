@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Camera",
-  "description": "The scene's camera: the first entity that is a Camera — a PerspectiveCamera or an OrthographicCamera — seen from where it is the way it faces: through a perspective of its field of view, or, orthographic, a box of its height; near and far at the window's aspect. The first Camera is the first of its own kind too, so each kind's Entity node finds the same one: it is orthographic when the first OrthographicCamera is it. Its perspective is the main View and lens, which an editor looks through in its place. Gives every matrix of it, and all of them as one Bundle by the names a camera block has.",
+  "description": "The scene's camera: its view, projection and related matrices. It uses the first entity with a PerspectiveCamera or an OrthographicCamera, at the window's aspect ratio. In the editor's scene view, the editor's own camera takes its place. Everything it gives is also in one Bundle, for a shader's camera block.",
   "tags": [
     "camera",
     "view",

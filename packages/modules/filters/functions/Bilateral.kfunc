@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture smoothed where it is smooth and kept sharp at its edges: a bilateral, a Gaussian of `sigma` pixels over `radius` each way, each neighbour counting less the more its colour differs (by `range`). `filtered` is it, RGBA16F.",
+ "description": "Smooths a picture but keeps its edges sharp (a bilateral filter). `sigma` is how wide the blur is in pixels, `radius` how many pixels it reads each way, and `range` how different a colour can be and still be blended. The result, `filtered`, is RGBA16F.",
  "tags": [
   "bilateral",
   "edge preserving",

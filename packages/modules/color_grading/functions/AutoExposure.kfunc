@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "How bright a picture is, as a histogram of its log brightness from 2^`lowest` to 2^`highest`, and the exposure that shows its middle as `key` (0.18, middle grey), kept between `darkest` and `brightest` and moved `speed` of the way towards it each frame: `exposure`, a buffer of one number \u2014 what GradeExposed multiplies by.",
+ "description": "Works out the exposure that makes a picture neither too dark nor too bright. It measures the brightness between 2^`lowest` and 2^`highest`, and aims for an average of `key`: 0.18 is middle grey. The result stays between `darkest` and `brightest` and moves by `speed` of the way each frame. Wire `exposure` to GradeExposed.",
  "tags": [
   "auto exposure",
   "eye adaptation",

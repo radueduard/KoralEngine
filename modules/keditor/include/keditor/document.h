@@ -457,6 +457,11 @@ namespace keditor
         [[nodiscard]] std::vector<std::string> Functions() const;
         /** @brief What function @p name says it is for (its file's `purpose`, `description` and `tags`): the project's, or the engine's. */
         [[nodiscard]] FunctionAbout AboutFunction(std::string_view name) const;
+        /**
+         * @brief What a call of function @p name takes and gives, in the order a call has them: each with the kind it is
+         *        and, in its doc, what it is when nothing is given. An input that has a default is `optional`.
+         */
+        [[nodiscard]] std::pair<std::vector<kgraph::Port>, std::vector<kgraph::Port>> FunctionPorts(std::string_view name) const;
         /** @brief Whether @p name is one of the engine's functions, and the project has none of its own so called. */
         [[nodiscard]] bool IsEngineFunction(std::string_view name) const;
         /**

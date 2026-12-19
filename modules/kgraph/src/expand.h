@@ -21,6 +21,11 @@
 namespace kgraph
 {
     /** What a loop written out takes its number of turns from: a number, or lists — as many turns as the shortest has things. */
+    /** @brief How many turns a loop of nodes may have: each is every node in it, built. */
+    inline constexpr int MostTurns = 4096;
+    /** @brief And how many nodes there may be, each loop — and each in a loop — written out. */
+    inline constexpr std::size_t MostNodes = 200000;
+
     struct WiredCount {
         std::vector<Link> from;
         bool lists = false;
@@ -107,8 +112,6 @@ namespace kgraph
     /** @brief Where a Bundle taken at input @p input of a node of type @p type goes: the prefix of the inputs it fills. Empty: none. */
     [[nodiscard]] std::string BundleTaken(std::string_view type, std::string_view input);
 
-    /** @brief The port a FunctionInput or FunctionOutput of kind @p kind (eValue, eEntities, eMesh, eBuffer, eImage, eResource) is. */
-    [[nodiscard]] Port FunctionPort(std::string name, std::string_view kind, std::string doc = {});
 
     /** @brief What a node of a loop is called on turn @p turn. */
     [[nodiscard]] std::string TurnId(std::string_view id, int turn);

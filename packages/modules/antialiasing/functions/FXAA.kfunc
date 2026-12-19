@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture's edges smoothed after it is drawn: FXAA (Lottes's, its quality form), what is less contrasty than `threshold` of the brightest round it left, `subpixel` of what is thinner than a pixel smoothed. `smoothed` is it, RGBA16F. Best on a picture already tone mapped, or of light kept within 0 to 1.",
+ "description": "Smooths jagged edges in a finished picture (FXAA). Areas with less contrast than `threshold` are left alone, and `subpixel` sets how much to smooth details thinner than a pixel. It works best after tone mapping. The result, `smoothed`, is RGBA16F.",
  "tags": [
   "antialiasing",
   "fxaa",

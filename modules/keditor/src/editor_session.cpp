@@ -285,7 +285,7 @@ namespace keditor
             problems.push_back({ std::move(problem), std::move(node) });
         }
         for (const auto& node : Doc().Graph().nodes)
-            if (const auto* report = runtime.ReportOf(node.id); report && (report->skipped > 0 || (report->ran == 0 && !report->why.empty())))
+            if (const auto* report = runtime.ReportOf(node.id); report && !report->Failed() && (report->skipped > 0 || (report->ran == 0 && !report->why.empty())))
                 problems.push_back({ report->skipped > 0 ? std::format("{}: {} passed by. {}", node.id, report->skipped, report->why)
                                                          : std::format("{}: {}", node.id, report->why), node.id });
         if (_hasProject) {
@@ -1035,6 +1035,7 @@ namespace keditor
         // How the Scene panel shows the scene, told to the scene's runtime — the Game panel's is another, and lit — and
         // to the editor's graphs. A DebugView no longer there (the graph was changed) is the scene lit again.
         runtime.SetEditorView(true);
+        runtime.SetKeepsWorking(true);
         if (!std::exchange(_gridRead, true)) _grid = ReadGrid();
         if (_viewMode.kind == ViewMode::Kind::eGraph || _viewMode.kind == ViewMode::Kind::eEditor) {
             const auto modes = ViewModes();

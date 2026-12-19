@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture sharpened by as much as its contrast leaves room for (as AMD's CAS): `sharpness` 0 to 1. `sharpened` is it, RGBA16F.",
+ "description": "Sharpens a picture without overdoing edges that are already sharp, as AMD's CAS does. `sharpness` goes from 0 to 1. The result, `sharpened`, is RGBA16F.",
  "tags": [
   "sharpen",
   "cas",

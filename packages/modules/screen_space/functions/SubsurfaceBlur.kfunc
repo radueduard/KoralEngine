@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Lighting",
- "description": "The light under a skin blurred by how far it scatters (Jimenez's separable subsurface scattering): across, then down, as wide as `width` metres in the world, red scattering furthest (`falloff`, rgb), where `mask`'s red says there is skin, kept to its depth. `inverseProjection` undoes the lens, `projectionScale` is its [1][1]. `blurred` is the picture, RGBA16F.",
+ "description": "Softens the light on skin, as if it scattered under the surface. `width` is how far it spreads in metres, `falloff` how much for red, green and blue, and the red of `mask` says where there is skin. `inverseProjection` is the camera's, and `projectionScale` is element [1][1] of its projection. The result, `blurred`, is RGBA16F.",
  "tags": [
   "subsurface scattering",
   "sss",

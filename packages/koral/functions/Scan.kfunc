@@ -1,7 +1,7 @@
 {
   "koral-function": 1,
   "purpose": "Sort and scan",
-  "description": "Each value made the sum of those before it (an exclusive prefix sum), in place, and their total.",
+  "description": "Replaces each value with the sum of all those before it, on the GPU (an exclusive prefix sum). It also gives the total.",
   "tags": ["prefix sum", "exclusive scan", "sum", "gpu"],
   "graph": {
     "kgraph": 1,

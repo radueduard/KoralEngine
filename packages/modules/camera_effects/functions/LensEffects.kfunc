@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture of light as a cheap lens and film see it: its colours parted towards the edges (`aberration`), its corners darker (`vignette`), and grain (`grain`, another each `frame`). `lensed` is it.",
+ "description": "Adds lens and film flaws to a picture. `aberration` separates the colours near the edges, `vignette` darkens the corners and `grain` adds noise that changes with `frame`. The result is `lensed`.",
  "tags": [
   "chromatic aberration",
   "vignette",

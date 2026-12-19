@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture blurred by a Gaussian of spread `sigma` pixels, `radius` taps each side: across, then down \u2014 two passes of 2 radius + 1 taps each, normalised. `picture` is read, and `blurred` (RGBA16F, its size) is what it gives.",
+ "description": "Blurs a picture with a Gaussian filter, across and then down. `sigma` is how wide the blur is in pixels, and `radius` how many pixels it reads on each side. The result, `blurred`, is an RGBA16F image of the same size.",
  "tags": [
   "blur",
   "gaussian",

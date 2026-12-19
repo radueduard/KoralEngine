@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Post",
- "description": "A picture blurred wide and cheaply: four turns of Kawase's blur, each four bilinear reads further out, each into a picture of its size (RGBA16F). `blurred` is the last.",
+ "description": "A wide and cheap blur (Kawase's), in four passes at full size. The result, `blurred`, is RGBA16F.",
  "tags": [
   "blur",
   "kawase",

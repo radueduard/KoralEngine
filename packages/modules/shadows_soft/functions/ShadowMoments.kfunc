@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Lighting",
- "description": "A shadow map of depth made EVSM's moments (exponentials of `positive` and `negative`) and blurred `radius` texels each way at 32 bits a channel: what shadows_soft's KoralEvsmVisibility reads with one tap \u2014 a shadow as soft as it is blurred.",
+ "description": "Turns a shadow map into a blurred one that gives soft shadows with a single read (EVSM). `radius` is how far to blur, in pixels, and `positive` and `negative` are its exponents. Read the result with KoralEvsmVisibility from shadows_soft.",
  "tags": [
   "shadows",
   "vsm",

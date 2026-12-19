@@ -1,7 +1,7 @@
 {
  "koral-function": 1,
  "purpose": "Lighting",
- "description": "Light in the air near the eye: the view cut into 160 x 90 x 64 cells out to `distance` metres, each lit by the sun through the clouds and rays into `scene` (a RayScene's `scene`; what casts no shadow, its `noShadow`, is passed through), which the lights' light is traced along too, by the sky and by the scene's lamps and spots (the Lights function's `points` and `spots` to `pointLights` and `spotLights`, its `pointCount` and `spotCount`); a haze of `density` a metre at `floor`, thinning `height` metres up; blended with last frame's (`previousViewProjection`); gathered along each pixel's ray and laid over `picture` by its `depth`. `view`, `clouds` and `light` are the Atmosphere function's. Passes off while `idle` is not 0.",
+ "description": "The Fog function, with shadows from ray tracing. Rays are traced in `scene`, a RayScene's `scene`, for the sun and the other lights. `density` is how thick the haze is at the height `floor`; it thins out over `height` metres, and reaches `distance` metres from the camera. Wire the Lights function's buffers and counts here, and `view`, `clouds` and `light` from Atmosphere. `previousViewProjection` is last frame's. Skipped while `idle` is not 0.",
  "tags": [
   "fog",
   "volumetric",

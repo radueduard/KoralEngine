@@ -263,6 +263,7 @@ float4 fragment(Raster raster) : SV_Target
         if (!graph.runtime) {
             graph.runtime = std::make_unique<kgraph::Runtime>(_frameGraph, &_world);
             graph.runtime->SetEditorView(true);
+            graph.runtime->SetKeepsWorking(true);
         }
         graph.runtime->Set(std::move(read));
         _gridAsked = true;      // what it was set to is the file's: the grid as the editor has it, again

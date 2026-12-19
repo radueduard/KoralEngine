@@ -512,7 +512,7 @@ namespace kgraph
             }
             for (auto it = transients.begin(); it != transients.end();) {
                 const auto node = built.find(it->first);
-                if (node == built.end() || !node->second.status.ok) {
+                if (node == built.end() || !node->second.Stands()) {
                     { const std::scoped_lock lock(board->mutex); board->made.erase(it->first); }
                     it = transients.erase(it);
                     continue;
@@ -543,17 +543,17 @@ namespace kgraph
                 bool known_ = true;
                 for (const Link& link : wired.from) {
                     const auto source = built.find(link.node);
-                    if (source == built.end() || !source->second.status.ok) { known_ = false; break; }
+                    if (source == built.end() || !source->second.Stands()) { known_ = false; break; }
                     const auto output = source->second.outputs.find(link.output);
                     if (output == source->second.outputs.end()) { known_ = false; break; }
                     int count = 0;
                     if (wired.lists) {
                         const auto length = LengthOf(output->second);
-                        count = length ? static_cast<int>(std::min<std::size_t>(*length, 257)) : -1;
+                        count = length ? static_cast<int>(std::min<std::size_t>(*length, MostTurns + 1)) : -1;
                     } else {
                         const double* number = output->second.value.Number();
                         if (!number || !std::isfinite(*number)) { known_ = false; break; }
-                        count = static_cast<int>(std::clamp(std::llround(*number), -1ll, 257ll));
+                        count = static_cast<int>(std::clamp(std::llround(*number), -1ll, MostTurns + 1ll));
                     }
                     least = std::min(least.value_or(count), count);
                 }
@@ -1650,7 +1650,7 @@ namespace kgraph
                 if (each == node.inputs.end()) break;
                 if (!each->second.link) { add(Output { each->second.value, nullptr }); continue; }
                 const auto from = built.find(each->second.link->node);
-                if (from == built.end() || !from->second.status.ok) continue;
+                if (from == built.end() || !from->second.Stands()) continue;
                 if (const auto output = from->second.outputs.find(each->second.link->output); output != from->second.outputs.end()) add(output->second);
             }
             if (wired != node.inputs.end() && wired->second.link) {
@@ -1658,9 +1658,9 @@ namespace kgraph
                 const std::vector<std::string>& chain = gathering.inner;
                 const auto from = built.find(wired->second.link->node);
                 Built* source = nullptr;
-                if (const auto found = built.find(gathering.source); found != built.end() && found->second.status.ok && found->second.listed) source = &found->second;
+                if (const auto found = built.find(gathering.source); found != built.end() && found->second.Stands() && found->second.listed) source = &found->second;
                 const auto take = [&] {
-                    if (from == built.end() || !from->second.status.ok) return;
+                    if (from == built.end() || !from->second.Stands()) return;
                     const auto output = from->second.outputs.find(wired->second.link->output);
                     if (output == from->second.outputs.end()) return;
                     add(output->second);
@@ -1796,13 +1796,13 @@ namespace kgraph
             const Mapped* first = nullptr;
             if (!mapped.after.empty()) {
                 const auto found = built.find(mapped.after);
-                if (found == built.end() || !found->second.status.ok || !found->second.mapped) return;
+                if (found == built.end() || !found->second.Stands() || !found->second.mapped) return;
                 first = found->second.mapped.get();
             }
             Built* source = nullptr;
             if (!mapped.source.empty()) {
                 const auto found = built.find(mapped.source);
-                if (found == built.end() || !found->second.status.ok || !found->second.listed) return;
+                if (found == built.end() || !found->second.Stands() || !found->second.listed) return;
                 source = &found->second;
             }
             const std::size_t before = first ? first->count : 0;
@@ -1819,7 +1819,7 @@ namespace kgraph
             const Value* whole = nullptr;
             if (const auto struct_ = node.inputs.find("fields"); struct_ != node.inputs.end() && struct_->second.link) {
                 const auto from = built.find(struct_->second.link->node);
-                if (from == built.end() || !from->second.status.ok) return;
+                if (from == built.end() || !from->second.Stands()) return;
                 if (const auto output = from->second.outputs.find(struct_->second.link->output); output != from->second.outputs.end()) whole = &output->second.value;
             }
             std::set<std::string, std::less<>> asked;
@@ -1838,7 +1838,7 @@ namespace kgraph
                 if (!field) continue;
                 if (!input.link) { if (!input.value.IsNull()) into->emplace_back(field, &input.value); continue; }
                 const auto from = built.find(input.link->node);
-                if (from == built.end() || !from->second.status.ok) return;
+                if (from == built.end() || !from->second.Stands()) return;
                 const auto output = from->second.outputs.find(input.link->output);
                 if (output == from->second.outputs.end()) return;
                 into->emplace_back(field, &output->second.value);
@@ -2404,6 +2404,7 @@ namespace kgraph
             table->Write(std::span<const std::byte>(bytes));
             Held rangeBuffer = MakeResource(std::move(table));
             rangeBuffer->node = node.id;
+            packed->vacant = wholes.empty();
             out.outputs["mesh"].resource = std::move(packed);
             out.outputs["layout"].value = LayoutValueOf(layout);
             out.outputs["ranges"].value = Value(std::move(ranges));
@@ -3057,7 +3058,7 @@ namespace kgraph
                 if (!target) return Fail("'node' is the id of the node it stands for");
                 const auto found = built.find(*target);
                 if (found == built.end()) return Fail(std::format("there is no node '{}'", *target));
-                if (!found->second.status.ok) return Fail(std::format("'{}', which it stands for, failed", *target));
+                if (!found->second.Stands()) return Fail(std::format("'{}', which it stands for, failed", *target));
                 out.outputs = found->second.outputs;
                 return {};
             }

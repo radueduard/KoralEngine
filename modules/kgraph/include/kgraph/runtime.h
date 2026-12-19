@@ -78,6 +78,8 @@ namespace kgraph
         bool part = false;
         /// It stands in for a file that is still being read: a white texel for a picture, nothing for a mesh.
         bool pending = false;
+        /// A pack of meshes with none in it, laid out as the default meshes are: there is nothing to draw of it.
+        bool vacant = false;
         std::uint32_t firstIndex = 0, indexCount = 0;
         std::int32_t vertexOffset = 0;
         std::uint32_t vertexCount = 0;      ///< A part's: how many of the whole's vertices, from vertexOffset, are its.
@@ -113,6 +115,7 @@ namespace kgraph
         std::string error {};          ///< Why not, when not ok.
         std::uint64_t builds = 0;   ///< How many times it has been built: unchanged by a Set that changed nothing of it.
         std::string note {};           ///< Something said of it while it is ok: what it waits for — a script nothing runs yet.
+        bool follows = false;       ///< Not ok only because what it is wired to failed: the mistake is there, and not here.
     };
 
     /**
@@ -263,6 +266,11 @@ namespace kgraph
         /// Which entities it could not run for, and why each: the first few hundred of them.
         std::vector<std::pair<kecs::Entity, std::string>> passedBy;
         std::string why;            ///< Why the first of those: a parameter with nothing in it, a mesh that does not fit.
+        std::size_t waiting = 0;    ///< Of those, the ones only waited for: their mesh is being read, or they have none yet.
+        std::string fault;          ///< Why the first that is not waited for: something is wrong, and will be until it is mended.
+        bool ofAnEntity = false;    ///< Whether that is of an entity — what it has, or has not — and not of what the node is wired.
+        /// Whether it runs for nothing, for something wrong with what it is wired: no different from a node that could not be built.
+        [[nodiscard]] bool Failed() const { return ran == 0 && culled == 0 && waiting == 0 && !unchanged && !ofAnEntity && !fault.empty(); }
     };
 
     /** @brief A pass node's use of a resource: which node, on which page, and whether it reads it, writes it or both. */
@@ -524,6 +532,16 @@ namespace kgraph
          *        what is run, and an editor's Game panel.
          */
         void SetEditorView(bool editor);
+        /**
+         * @brief Whether a node that can no longer be built stands as it last worked, and what is wired to it runs on —
+         *        its Status failed all the same, saying why. For a graph that is being edited: a half-written shader, or a
+         *        wire put wrong, is then one node's to say and does not empty the picture. Off, as a game is run: what
+         *        fails is not drawn.
+         */
+        void SetKeepsWorking(bool keeps);
+        [[nodiscard]] bool KeepsWorking() const;
+        /** @brief How many pipelines there are on the device: those alike — a loop's turns', a function's calls' — are one. */
+        [[nodiscard]] std::size_t PipelinesMade() const;
         [[nodiscard]] bool EditorView() const;
         /** @brief One of the graph's DebugView nodes: its id, and what it is listed as. */
         struct DebugViewOf {
@@ -643,6 +661,16 @@ namespace kgraph
         [[nodiscard]] bool Ok() const;
         /** @brief Every node that is not ok, with why: "id: error". */
         [[nodiscard]] std::vector<std::string> Problems() const;
+        /** @brief How many of those only follow another's failure (NodeStatus::follows), and with @p roots, the others. */
+        [[nodiscard]] std::size_t Following(std::vector<std::string>* roots = nullptr) const;
+        /** @brief What runs, though not for all it was given: each pass with entities it passes by for something wrong of theirs. */
+        [[nodiscard]] std::vector<std::string> Warnings() const;
+        /**
+         * @brief What is likely a mistake in the graph and its functions though it runs: a node nothing is wired from, a
+         *        number given a vector, a loop with no turns (nothing in it was built, so nothing in it is checked), and
+         *        what Warnings says. For `koral-play --check`, once it has run some frames.
+         */
+        [[nodiscard]] std::vector<std::string> Check() const;
 
         /**
          * @brief What node @p id 's @p output is, when it is a resource; null otherwise. A default mesh is found
@@ -806,6 +834,8 @@ namespace kgraph
         struct Impl;
         void Run();
         void WriteBack();
+        std::vector<std::pair<std::string, const PassReport*>> Reports() const;
+        std::string Shown(std::string_view id) const;
         std::unique_ptr<Impl> _impl;
         Graph _graph;
         Graph _running;     // the graph with its loops written out: what is evaluated

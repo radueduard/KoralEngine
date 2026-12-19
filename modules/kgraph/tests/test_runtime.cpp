@@ -1332,7 +1332,7 @@ TEST_F(RuntimeTest, AMeshsBuffersAreBuffersAShaderCanRead) {
 
     graph.Find("parts")->Wire("mesh", "copy");
     runtime.Set(graph);
-    EXPECT_NE(runtime.Status("parts")->error.find("needs a mesh"), std::string::npos) << runtime.Status("parts")->error;
+    EXPECT_NE(runtime.Status("parts")->error.find("takes a Mesh, and is given a Buffer"), std::string::npos) << runtime.Status("parts")->error;
 }
 
 namespace {

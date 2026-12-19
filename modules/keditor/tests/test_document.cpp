@@ -4,6 +4,9 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <random>
+
+#include <fstream>
 #include <map>
 #include <set>
 #include <ranges>
@@ -109,6 +112,42 @@ TEST_F(DocumentTest, ASceneBuiltFromNothingIsSavedAndRunsTheSameFromItsFile) {
     EXPECT_NE(doc.World().Find("Hidden"), kecs::NoComponent) << "a tag nothing has yet is kept too";
     EXPECT_EQ(doc.ToJson(), [&] { std::ifstream in(project.ScenePath("main")); return std::string(std::istreambuf_iterator<char>(in), {}); }())
         << "saved again, it is the same file";
+}
+
+// Edits no one would make, one after another: the scene is written, and read back as it was.
+TEST_F(DocumentTest, EditsAtRandomAreSavedAndReadBackAsTheyWere) {
+    const keditor::Project project = scene::MakeProject("random");
+    const auto& catalog = kgraph::Catalog();
+    for (unsigned seed = 0; seed < 25; ++seed) {
+        SCOPED_TRACE(std::format("seed {}", seed));
+        std::mt19937 random(seed);
+        const auto below = [&](const std::size_t count) { return std::uniform_int_distribution<std::size_t>(0, count - 1)(random); };
+        Running editing;
+        keditor::Document& doc = editing.scene->Doc();
+        std::string error;
+        for (int step = 0; step < 50; ++step) {
+            const auto& nodes = doc.Graph().nodes;
+            const std::string id = nodes.empty() ? std::string() : nodes[below(nodes.size())].id, other = nodes.empty() ? std::string() : nodes[below(nodes.size())].id;
+            const auto inputs = id.empty() ? std::vector<kgraph::Port> {} : doc.Runtime().PortsOf(id);
+            const auto outputs = other.empty() ? std::vector<kgraph::Port> {} : doc.Runtime().OutputsOf(other);
+            switch (id.empty() ? 0 : below(8)) {
+            case 0: case 1: doc.AddNode(catalog[below(catalog.size())].name, static_cast<double>(below(500)), static_cast<double>(below(500))); break;
+            case 2: doc.RemoveNodes({ id }); break;
+            case 3: if (!inputs.empty()) doc.SetInput(id, inputs[below(inputs.size())].name, below(2) ? kgraph::Value(static_cast<double>(below(8))) : kgraph::Value("some text")); break;
+            case 4: doc.DuplicateNodes({ id, other }); break;
+            case 5: if (!outputs.empty()) doc.DisconnectOutput(other, outputs[below(outputs.size())].name); break;
+            default: if (!inputs.empty() && !outputs.empty()) doc.Connect(other, outputs[below(outputs.size())].name, id, inputs[below(inputs.size())].name); break;
+            }
+        }
+        ASSERT_TRUE(doc.Save(project.ScenePath("random"), error)) << error;
+        Running again(project.ScenePath("random"));
+        ASSERT_TRUE(again.scene->Error().empty()) << again.scene->Error();
+        EXPECT_EQ(again.scene->Doc().Graph().ToJson(), doc.Graph().ToJson());
+        ASSERT_TRUE(again.scene->Doc().Save(project.ScenePath("twice"), error)) << error;
+        std::ifstream once(project.ScenePath("random")), twice(project.ScenePath("twice"));
+        const std::string first((std::istreambuf_iterator<char>(once)), {}), second((std::istreambuf_iterator<char>(twice)), {});
+        EXPECT_EQ(first, second) << "written again, the file is the same";
+    }
 }
 
 TEST_F(DocumentTest, AnEditShowsInTheNextFrame) {

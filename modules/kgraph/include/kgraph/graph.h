@@ -145,6 +145,8 @@ namespace kgraph
          * `functions` folder. Before it runs, each call is written out into the nodes of what it calls.
          */
         std::map<std::string, std::shared_ptr<const Graph>> functions;
+        /** The functions there are and that could not be read, by name, and why each: what a call of one says. */
+        std::map<std::string, std::string> unreadFunctions;
         /**
          * Where each node is when every node is seen at once, by id: a layout of its own, apart from where it is on its
          * pass's page (Node::x, y). A node not here is where its page has it, beside the other passes' (an editor's to say).
