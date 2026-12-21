@@ -6,8 +6,12 @@
 #include <system_error>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <fcntl.h>
@@ -18,6 +22,21 @@
 namespace keditor
 {
     namespace {
+#ifdef _WIN32
+        /**
+         * Where the lock is: a byte far past the end of the file, not one of the text in it. A lock on Windows is
+         * mandatory, and on a byte of the text it kept everybody else from reading it — who holds the scene, and a
+         * copy of the project's cache — where flock elsewhere keeps nobody from anything.
+         */
+        OVERLAPPED LockedByte()
+        {
+            OVERLAPPED at {};
+            at.Offset = 0xFFFFFFFE;
+            at.OffsetHigh = 0x7FFFFFFF;
+            return at;
+        }
+#endif
+
         std::string ThisProgram()
         {
 #ifdef _WIN32
@@ -61,10 +80,12 @@ namespace keditor
         std::error_code ec;
         std::filesystem::create_directories(file.parent_path(), ec);
 #ifdef _WIN32
-        // Shared, so that another editor can open the file to read who holds it; the first byte locked is the right.
-        Handle handle = CreateFileW(file.wstring().c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        // Shared, so that another editor can open the file to read who holds it, and the project can be deleted while it
+        // is open, as elsewhere; holding the scene is holding the byte LockedByte says.
+        Handle handle = CreateFileW(file.wstring().c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (handle == INVALID_HANDLE_VALUE) return false;   // no holder: it could not be made
-        OVERLAPPED at {};
+        OVERLAPPED at = LockedByte();
         if (!LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at)) {
             CloseHandle(handle);
             _holder = Read(file);
@@ -94,7 +115,7 @@ namespace keditor
     {
         if (_handle == Nothing) return;
 #ifdef _WIN32
-        OVERLAPPED at {};
+        OVERLAPPED at = LockedByte();
         UnlockFileEx(_handle, 0, 1, 0, &at);
         CloseHandle(_handle);
 #else

@@ -1539,6 +1539,7 @@ TEST_F(RuntimeTest, APassScriptsObjectIsMadeGivenItsInputsAndLetGo) {
     std::vector<std::uint64_t> released;
     std::uint64_t next = 1;
     std::string failure, recording;
+    std::vector<KoralResource*> kept;   // its own handles onto what it gives
     script.calls.initialize = [&](std::span<KoralResource* const> inputs, std::span<const std::byte> settings, std::span<KoralResource*> outputs,
                                   std::uint64_t& object) -> std::string {
         for (KoralResource* handle : inputs) if (handle) { EXPECT_EQ(koral_resource_kind(handle), KORAL_RESOURCE_BUFFER); koral_resource_release(handle); }
@@ -1549,7 +1550,6 @@ TEST_F(RuntimeTest, APassScriptsObjectIsMadeGivenItsInputsAndLetGo) {
         object = next++;
         made[object] = kor::Buffer::RawBuilder {}.SetRawSize(256).SetUsage(kor::Buffer::Usage::eStorage | kor::Buffer::Usage::eTransferDst).Build();
         // Its own handle onto what it gives: the runtime takes one of its own.
-        static std::vector<KoralResource*> kept;
         kept.push_back(kor::capi::BorrowBuffer(made[object]));
         outputs[0] = kept.back();
         return {};
@@ -1599,6 +1599,14 @@ TEST_F(RuntimeTest, APassScriptsObjectIsMadeGivenItsInputsAndLetGo) {
     graph.Find("pass")->Set("radius", 2);
     runtime.Set(graph);
     EXPECT_NE(runtime.Status("pass")->error.find("Copier has no input 'radius': it has count, data"), std::string::npos) << runtime.Status("pass")->error;
+
+    // Let go before the test ends: what the script's calls reach is the test's, gone once it returns, and its
+    // buffers have to go before the device does.
+    runtime.Set(kgraph::Graph {});
+    for (int i = 0; i < 4; ++i) Frame();
+    EXPECT_TRUE(made.empty()) << "every object released once nothing records it";
+    for (KoralResource* handle : kept) koral_resource_release(handle);
+    made.clear();
 }
 
 // A script makes resources and fills them on the CPU: a Script node names it, gives it its fields, and gives what it
