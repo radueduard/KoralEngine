@@ -5622,9 +5622,10 @@ namespace keditor
             std::shared_ptr<kui::NodeEditorView> _flowView = std::make_shared<kui::NodeEditorView>();
 
             /**
-             * What the passes recorded and what Koral's command compiler made of it, one command buffer at a time: the
-             * frame graph's, and the game's while it plays, each named for its passes. The editor's own previews, the
-             * pictures on the graph's cards, are said as one. Captured only while the panel is in sight: capturing costs.
+             * What the passes recorded and what Koral's command compiler made of it: the frame graph's command buffers,
+             * and the game's while it plays, each named for its passes, as steps of work tied by the resources they pass
+             * on and by the semaphores between queues. The editor's own previews, the pictures on the graph's cards, are
+             * said as one. Captured only while the panel is in sight: capturing costs.
              */
             kui::Widget CommandsPanel()
             {
@@ -5637,7 +5638,9 @@ namespace keditor
                                 if (pass.starts_with('$')) pass = "editor previews";
                                 if (std::ranges::find(passes, pass) == passes.end()) passes.push_back(std::move(pass));
                             }
-                            out.push_back({ std::format("{}: {}", scene, kgui::RunName(passes)), std::move(run.compilation) });
+                            out.push_back({ .name = std::format("{}: {}", scene, kgui::RunName(passes)), .compilation = std::move(run.compilation),
+                                            .queue = run.async ? "async compute" : "graphics", .waitsFor = std::move(run.waitsFor),
+                                            .group = std::string(scene) });
                         }
                     };
                     add(_session->Play().Graph(), "Scene");

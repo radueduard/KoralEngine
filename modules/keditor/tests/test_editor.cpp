@@ -4013,9 +4013,9 @@ TEST_F(EditorTest, TheCommandsAreWhatThePassesRecordedAndWhatTheyWereCompiledInt
     Click(CommandsButton);      // from the rail down the side
     EXPECT_TRUE(kor::cmd::CapturingCompilations()) << "captured once it is in sight";
     // Captured, run by the GPU, and its report back: a few frames.
-    for (int i = 0; i < 60 && !Shows("calls made into"); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); Frame(); }
-    EXPECT_TRUE(Shows("calls made into")) << "what a command buffer recorded, against what it was compiled into";
-    EXPECT_TRUE(Shows("Scene: ")) << "the frame graph's runs, named for their passes";
+    for (int i = 0; i < 60 && !Shows("Show its commands"); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); Frame(); }
+    EXPECT_TRUE(Shows("Show its commands")) << "the frame's steps of work, each opening on its calls and commands";
+    EXPECT_TRUE(Shows("command buffer")) << "the frame graph's command buffers, summed up";
     EXPECT_TRUE(Shows("Lists"));
     Sheet("commands");
 
