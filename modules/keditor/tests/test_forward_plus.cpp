@@ -13,8 +13,8 @@
 #include <fstream>
 #include <numbers>
 
-#include <capiInterop.h>
-#include <input.h>
+#include <interop/capiInterop.h>
+#include <app/input.h>
 
 #include <keditor/editor.h>
 

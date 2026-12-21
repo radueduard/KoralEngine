@@ -5,7 +5,7 @@
 
 #include <functional>
 
-#include <app.h>
+#include <app/app.h>
 
 #include <khost/scripts.h>
 

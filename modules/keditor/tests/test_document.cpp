@@ -18,7 +18,7 @@
 #include <keditor/editor.h>
 #include <keditor/play.h>
 #include <kui/widgets.h>
-#include <log.h>
+#include <core/log.h>
 
 #include "scene.h"
 #include "support.h"

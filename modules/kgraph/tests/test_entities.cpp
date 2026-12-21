@@ -9,7 +9,7 @@
 
 #include <kmath/transform.h>
 
-#include <capiInterop.h>
+#include <interop/capiInterop.h>
 
 #include <kgraph/scene.h>
 
@@ -24,9 +24,9 @@
 #include <fstream>
 #include <thread>
 
-#include <image.h>
-#include <mesh.h>
-#include <vertexLayout.h>
+#include <resources/image.h>
+#include <resources/mesh.h>
+#include <resources/vertexLayout.h>
 
 #include <kecs/json.h>
 #include <kecs/serialize.h>

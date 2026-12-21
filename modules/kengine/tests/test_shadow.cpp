@@ -10,14 +10,14 @@
 #include <fstream>
 #include <vector>
 
-#include <app.h>
-#include <buffer.h>
-#include <commandBuffer.h>
-#include <context.h>
-#include <frameGraph.h>
-#include <scene.h>
-#include <scheduler.h>
-#include <shader.h>
+#include <app/app.h>
+#include <resources/buffer.h>
+#include <commands/commandBuffer.h>
+#include <app/context.h>
+#include <frame/frameGraph.h>
+#include <app/scene.h>
+#include <frame/scheduler.h>
+#include <pipelines/shader.h>
 
 #include "shadow_scene.h"
 

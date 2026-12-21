@@ -8,10 +8,10 @@
 #include <cmath>
 #include <format>
 
-#include <capiInterop.h>
+#include <interop/capiInterop.h>
 #include <kgui/layout.h>
 #include <kui/icons.h>
-#include <mesh.h>
+#include <resources/mesh.h>
 
 #include <keditor/editor.h>
 

@@ -20,10 +20,10 @@
 #include <memory>
 #include <thread>
 
-#include <app.h>
-#include <buffer.h>
-#include <commandBuffer.h>
-#include <frameGraph.h>
+#include <app/app.h>
+#include <resources/buffer.h>
+#include <commands/commandBuffer.h>
+#include <frame/frameGraph.h>
 
 #include <keditor/editor.h>
 #include <keditor/play.h>

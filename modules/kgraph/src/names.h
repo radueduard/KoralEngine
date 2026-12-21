@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-#include <builderDescriptions.h>
+#include <core/builderDescriptions.h>
 
 namespace kgraph
 {

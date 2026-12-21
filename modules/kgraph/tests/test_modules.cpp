@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
-#include <context.h>
-#include <shader.h>
+#include <app/context.h>
+#include <pipelines/shader.h>
 
 #include <kgraph/scene.h>
 

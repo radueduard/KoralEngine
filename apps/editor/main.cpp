@@ -13,7 +13,7 @@
 #include <filesystem>
 #include <memory>
 
-#include <app.h>
+#include <app/app.h>
 
 #include <keditor/editor.h>
 #include <khost/scripts.h>

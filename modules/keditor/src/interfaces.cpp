@@ -2,8 +2,8 @@
 
 #include <algorithm>
 
-#include <frameGraph.h>
-#include <input.h>
+#include <frame/frameGraph.h>
+#include <app/input.h>
 #include <kui/render.h>
 #include <kui/widgets.h>
 

@@ -10,10 +10,10 @@
 #include <string>
 #include <vector>
 
-#include <app.h>
-#include <context.h>
-#include <scene.h>
-#include <scheduler.h>
+#include <app/app.h>
+#include <app/context.h>
+#include <app/scene.h>
+#include <frame/scheduler.h>
 
 #include <koral_engine.h>
 

@@ -20,7 +20,7 @@
 #include <format>
 #include <kui/icons.h>
 #include <cctype>
-#include <window.h>
+#include <app/window.h>
 #include <chrono>
 #include <limits>
 #include <tuple>
@@ -33,7 +33,7 @@
 #include <regex>
 #include <set>
 
-#include <app.h>
+#include <app/app.h>
 #ifndef _WIN32
 #include <cerrno>
 #include <sys/wait.h>
@@ -43,12 +43,13 @@
 // Where this program is, for the player beside it: declared as Windows has it, rather than all of windows.h here.
 extern "C" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameW(void* module, wchar_t* path, unsigned long size);
 #endif
-#include <builderDescriptions.h>
+#include <core/builderDescriptions.h>
 #include <koralUI.h>
 #include <kui/dock.h>
 #include <kui/nodes.h>
 
 #include <kgui/layout.h>
+#include <koralCommandsPanel.h>
 #include <koralFileBrowser.h>
 #include <keditor/starter.h>
 #include <kgraph/scene.h>
@@ -57,16 +58,16 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameW(void
 #include <koralSceneView.h>
 #include <sstream>
 #include <fstream>
-#include <capiInterop.h>
+#include <interop/capiInterop.h>
 
 #include <kecs/json.h>
 #include <kgraph/catalog.h>
 #include <koralImageImport.h>
-#include <context.h>
-#include <deviceFeatures.h>
+#include <app/context.h>
+#include <app/deviceFeatures.h>
 #include <kscript/declarations.h>
 #include <kgraph/meshes.h>
-#include <log.h>
+#include <core/log.h>
 
 namespace keditor
 {

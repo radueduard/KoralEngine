@@ -1236,6 +1236,8 @@ namespace keditor
                     if (text.str().find("\"here\"") == std::string::npos) _layout->Dock("here", kui::DockArea::eBottomRight);
                     // From before the frame was a panel: a tab beside what is wrong.
                     if (text.str().find("\"frame\"") == std::string::npos) { _layout->Dock("frame", kui::DockSide::eCenter, "problems"); _layout->Activate("assets"); }
+                    // From before the commands were a panel: a tab beside the frame's.
+                    if (text.str().find("\"commands\"") == std::string::npos) { _layout->Dock("commands", kui::DockSide::eCenter, "frame"); _layout->Activate("assets"); }
                     // The pass flow was a tab of its own: it is the Graph panel's, gone back up to the frame.
                     _layout->Close("flow");
                 }
@@ -1263,6 +1265,8 @@ namespace keditor
                         .Dock("assets", kui::DockSide::eCenter, "problems")
                         // And the frame as it runs, a tab beside them: what each pass costs, in the order they run.
                         .Dock("frame", kui::DockSide::eCenter, "problems")
+                        // And what the passes recorded, and what Koral compiled it into: a tab beside the frame.
+                        .Dock("commands", kui::DockSide::eCenter, "frame")
                         // Beside them, what the page shown can use of the passes before it: things to drag onto it, as files are.
                         .Dock("here", kui::DockArea::eBottomRight)
                         // What is looked at closely is a tab beside the scene, there once something is.
@@ -1337,6 +1341,7 @@ namespace keditor
                         Docked("inspector", "Inspector", "tune", Inspector()),
                         Docked("problems", "Log", "terminal", kui::Make<LogPanel>(_session)),
                         Docked("frame", "Frame", "timeline", FramePanel()),
+                        Docked("commands", "Commands", "list_alt", CommandsPanel()),
                         AssetsDocked(),
                         ViewerDocked(),
                     }, kui::DockOptions {}.OnChanged([this] { SaveLayout(); }).OnClosed([this](const std::string& panel) {
@@ -5615,6 +5620,31 @@ namespace keditor
             std::set<std::string> _placedOutside;
             std::string _placedPage;
             std::shared_ptr<kui::NodeEditorView> _flowView = std::make_shared<kui::NodeEditorView>();
+
+            /**
+             * What the passes recorded and what Koral's command compiler made of it, one command buffer at a time: the
+             * frame graph's, and the game's while it plays, each named for its passes. The editor's own previews, the
+             * pictures on the graph's cards, are said as one. Captured only while the panel is in sight: capturing costs.
+             */
+            kui::Widget CommandsPanel()
+            {
+                return kgui::CommandsPanel([this] {
+                    std::vector<kgui::NamedCompilation> out;
+                    const auto add = [&](kor::FrameGraph& graph, const std::string_view scene) {
+                        for (auto& run : graph.Compilations()) {
+                            std::vector<std::string> passes;
+                            for (auto& pass : run.passes) {
+                                if (pass.starts_with('$')) pass = "editor previews";
+                                if (std::ranges::find(passes, pass) == passes.end()) passes.push_back(std::move(pass));
+                            }
+                            out.push_back({ std::format("{}: {}", scene, kgui::RunName(passes)), std::move(run.compilation) });
+                        }
+                    };
+                    add(_session->Play().Graph(), "Scene");
+                    if (GameScene* game = _session->Game()) add(game->Graph(), "Game");
+                    return out;
+                }, { .shown = [this] { return _layout->IsShown("commands"); } });
+            }
 
             kui::Widget FramePanel()
             {

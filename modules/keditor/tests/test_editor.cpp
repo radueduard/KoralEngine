@@ -8,6 +8,7 @@
 #include <kasset/parameters.h>
 
 #include <kui/icons.h>
+#include <commands/compilation.h>
 #include <kui/rendering.h>
 #include <kui/widgets.h>
 #include <functional>
@@ -26,11 +27,11 @@
 #include <fstream>
 #include <thread>
 
-#include <capiInterop.h>
-#include <image.h>
+#include <interop/capiInterop.h>
+#include <resources/image.h>
 #include <keditor/editor.h>
 #include <keditor/scripting.h>
-#include <log.h>
+#include <core/log.h>
 #include <koralUI.h>
 
 #include "scene.h"
@@ -41,6 +42,11 @@ namespace {
     [[maybe_unused]] const int noLayout = setenv("KORAL_ENGINE_NO_LAYOUT", "1", 1);
     using support::Frame;
     constexpr kor::UVec2 Extent { 1500, 900 };
+    // The buttons at the foot of the rail down the left side, for the panels along the bottom: Log, Assets, Frame and
+    // Commands, from the top, a button (30) and a gap (4) apart, the last at the foot.
+    constexpr kor::Vec2 LogButton { 20.f, 753.f };
+    constexpr kor::Vec2 FrameButton { 20.f, 821.f };
+    constexpr kor::Vec2 CommandsButton { 20.f, 855.f };
 
     class EditorTest : public ::testing::Test {
     protected:
@@ -249,7 +255,7 @@ TEST_F(EditorTest, WhatGoesWrongIsLogged) {
     EXPECT_EQ(logged("Resolved: canvas: 'pipeline' needs a ComputePipeline wired in"), 1);
 
     // The Log panel, from the rail down the side, lists them, the latest in sight.
-    Click({ 20.f, 787.f });
+    Click(LogButton);
     EXPECT_TRUE(Shows("Resolved: canvas: 'pipeline' needs"));
     EXPECT_TRUE(Shows("Errors  "));
     Sheet("log");
@@ -3980,7 +3986,7 @@ TEST_F(EditorTest, TheFrameIsALineForEachPassWithWhatItCosts) {
     scene::BuildGraph(Doc());
     scene::BuildEntities(Doc());
     for (int i = 0; i < 60; ++i) Frame();
-    Click({ 20.f, 855.f });     // the Frame panel, from the rail down the side
+    Click(FrameButton);         // the Frame panel, from the rail down the side
     for (int i = 0; i < 40; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); Frame(); }
     for (const char* shown : { " fps", "GPU ", "CPU ", "60 Hz", "SHARE", "tint backdrop", "The editor's previews" }) EXPECT_TRUE(Shows(shown)) << shown;
     EXPECT_FALSE(Shows("$peek")) << "the editor's passes are not each a line";
@@ -3992,6 +3998,29 @@ TEST_F(EditorTest, TheFrameIsALineForEachPassWithWhatItCosts) {
     EXPECT_TRUE(Shows("The newest frame the GPU has measured")) << "or the device times no pass";
     EXPECT_FALSE(Shows("SHARE")) << "no list of lines";
     Sheet("frame-timeline");
+}
+
+// The Commands panel: what the passes recorded, and what Koral's command compiler made of it, a command buffer at a time.
+// It captures only while it is in sight: behind another tab, nothing is.
+TEST_F(EditorTest, TheCommandsAreWhatThePassesRecordedAndWhatTheyWereCompiledInto) {
+    scene::MakeProject("editor");
+    Open();
+    scene::BuildGraph(Doc());
+    scene::BuildEntities(Doc());
+    for (int i = 0; i < 30; ++i) Frame();
+    EXPECT_FALSE(kor::cmd::CapturingCompilations()) << "nothing captured while the panel is behind another tab";
+
+    Click(CommandsButton);      // from the rail down the side
+    EXPECT_TRUE(kor::cmd::CapturingCompilations()) << "captured once it is in sight";
+    // Captured, run by the GPU, and its report back: a few frames.
+    for (int i = 0; i < 60 && !Shows("calls made into"); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); Frame(); }
+    EXPECT_TRUE(Shows("calls made into")) << "what a command buffer recorded, against what it was compiled into";
+    EXPECT_TRUE(Shows("Scene: ")) << "the frame graph's runs, named for their passes";
+    EXPECT_TRUE(Shows("Lists"));
+    Sheet("commands");
+
+    Click(LogButton);           // the Log in its place
+    EXPECT_FALSE(kor::cmd::CapturingCompilations()) << "off again once it is out of sight";
 }
 
 // An entity's mesh is offered meshes: the built-in ones and the project's, and of the graph only what makes a mesh — by the

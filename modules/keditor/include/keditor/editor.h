@@ -20,9 +20,9 @@
 #include <vector>
 
 #include <kui/widgets.h>
-#include <debugDraw.h>
+#include <frame/debugDraw.h>
 #include <koralViewport.h>
-#include <scene.h>
+#include <app/scene.h>
 
 #include <kasset/database.h>
 #include <kgraph/catalog.h>

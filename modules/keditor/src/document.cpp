@@ -26,7 +26,7 @@
 #include <kgraph/meshes.h>
 #include <kgraph/entities.h>
 #include <kscript/declarations.h>
-#include <shader.h>
+#include <pipelines/shader.h>
 
 namespace keditor
 {

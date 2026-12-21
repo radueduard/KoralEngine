@@ -11,16 +11,16 @@
 #include <algorithm>
 #include <bit>
 #include <keditor/document.h>
-#include <buffer.h>
-#include <commandBuffer.h>
-#include <bindless.h>
+#include <resources/buffer.h>
+#include <commands/commandBuffer.h>
+#include <descriptors/bindless.h>
 #include <kasset/cook.h>
 #include <chrono>
 #include <deque>
 #include <future>
 #include <functional>
-#include <mesh.h>
-#include <capiInterop.h>
+#include <resources/mesh.h>
+#include <interop/capiInterop.h>
 
 #include <cstring>
 #include <cmath>
@@ -31,7 +31,7 @@
 #include <format>
 #include <fstream>
 
-#include <shader.h>
+#include <pipelines/shader.h>
 #include <kmath/transform.h>
 
 #include <kgraph/entities.h>
@@ -41,7 +41,7 @@
 #include <numbers>
 #include <optional>
 #include <thread>
-#include <log.h>
+#include <core/log.h>
 
 namespace keditor
 {

@@ -5,9 +5,9 @@
 #include <cstddef>
 #include <map>
 
-#include <input.h>
+#include <app/input.h>
 
-#include <log.h>
+#include <core/log.h>
 
 #include <kgraph/scene.h>
 

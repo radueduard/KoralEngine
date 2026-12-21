@@ -14,7 +14,7 @@
 #include <type_traits>
 #include <vector>
 
-#include <frameGraph.h>
+#include <frame/frameGraph.h>
 
 #include <kecs/json.h>
 #include <keditor/document.h>

@@ -7,7 +7,7 @@
 
 #include <cmath>
 
-#include <capiInterop.h>
+#include <interop/capiInterop.h>
 #include <kecs/json.h>
 
 #include <algorithm>

@@ -20,15 +20,15 @@
 #include <memory>
 #include <string_view>
 
-#include <accelerationStructure.h>
-#include <buffer.h>
-#include <bufferView.h>
-#include <image.h>
-#include <imageView.h>
+#include <resources/accelerationStructure.h>
+#include <resources/buffer.h>
+#include <resources/bufferView.h>
+#include <resources/image.h>
+#include <resources/imageView.h>
 #include <kmath.h>
-#include <mesh.h>
-#include <resource.h>
-#include <sampler.h>
+#include <resources/mesh.h>
+#include <core/resource.h>
+#include <resources/sampler.h>
 
 #include <kecs/kecs.h>
 #include <kecs/serialize.h>

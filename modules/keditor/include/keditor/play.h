@@ -10,7 +10,7 @@
 #include <memory>
 #include <string>
 
-#include <scene.h>
+#include <app/scene.h>
 
 #include <kgraph/runtime.h>
 

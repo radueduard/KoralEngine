@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cstring>
 
-#include <capiInterop.h>
+#include <interop/capiInterop.h>
 
 #include <kgraph/scene.h>
 

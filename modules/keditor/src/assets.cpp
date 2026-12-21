@@ -17,7 +17,7 @@
 #include <format>
 #include <kui/icons.h>
 #include <cctype>
-#include <window.h>
+#include <app/window.h>
 #include <chrono>
 #include <limits>
 #include <tuple>
@@ -29,8 +29,8 @@
 #include <random>
 #include <regex>
 #include <set>
-#include <app.h>
-#include <builderDescriptions.h>
+#include <app/app.h>
+#include <core/builderDescriptions.h>
 #include <koralUI.h>
 #include <kui/dock.h>
 #include <kui/nodes.h>
@@ -43,15 +43,15 @@
 #include <koralSceneView.h>
 #include <sstream>
 #include <fstream>
-#include <capiInterop.h>
+#include <interop/capiInterop.h>
 #include <kecs/json.h>
 #include <kgraph/catalog.h>
 #include <koralImageImport.h>
-#include <context.h>
-#include <deviceFeatures.h>
+#include <app/context.h>
+#include <app/deviceFeatures.h>
 #include <kscript/declarations.h>
 #include <kgraph/meshes.h>
-#include <log.h>
+#include <core/log.h>
 
 namespace keditor
 {

@@ -10,8 +10,8 @@
 #include <array>
 #include <cstring>
 
-#include <capiInterop.h>
-#include <image.h>
+#include <interop/capiInterop.h>
+#include <resources/image.h>
 
 #include <kgraph/scene.h>
 

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include <scene.h>     // kor::UVec2, and what the frame graph is
+#include <app/scene.h>     // kor::UVec2, and what the frame graph is
 
 namespace kor { class FrameGraph; class Input; class RenderPass; }
 namespace kui { class Ui; }

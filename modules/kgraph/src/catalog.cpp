@@ -13,7 +13,7 @@
 #include <map>
 #include <set>
 
-#include <builderDescriptions.h>
+#include <core/builderDescriptions.h>
 
 #include "expand.h"
 #include "names.h"

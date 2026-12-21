@@ -9,7 +9,7 @@
 #include <format>
 #include <string>
 
-#include <shader.h>
+#include <pipelines/shader.h>
 
 #include "../src/blocks.h"
 #include "support.h"

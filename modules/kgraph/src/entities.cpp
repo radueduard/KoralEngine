@@ -8,7 +8,7 @@
 #include <format>
 #include <stdexcept>
 
-#include <capiInterop.h>
+#include <interop/capiInterop.h>
 #include <koral_c.h>
 
 #include <kecs/json.h>

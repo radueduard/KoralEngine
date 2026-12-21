@@ -1,7 +1,7 @@
 // What a pass can be asked to do: every way the framework draws, dispatches and copies has a node that says it.
 
 #include <gtest/gtest.h>
-#include <log.h>
+#include <core/log.h>
 
 #include <algorithm>
 #include <array>
@@ -11,10 +11,10 @@
 #include <string>
 #include <vector>
 
-#include <capiInterop.h>
-#include <debugDraw.h>
+#include <interop/capiInterop.h>
+#include <frame/debugDraw.h>
 #include <koral_c.h>
-#include <sampler.h>
+#include <resources/sampler.h>
 
 #include <kgraph/catalog.h>
 #include <kgraph/graph.h>

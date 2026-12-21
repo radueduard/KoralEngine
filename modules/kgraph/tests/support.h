@@ -12,15 +12,15 @@
 #include <string>
 #include <vector>
 
-#include <app.h>
-#include <buffer.h>
-#include <commandBuffer.h>
-#include <context.h>
-#include <frameGraph.h>
-#include <log.h>
-#include <scene.h>
-#include <scheduler.h>
-#include <shader.h>
+#include <app/app.h>
+#include <resources/buffer.h>
+#include <commands/commandBuffer.h>
+#include <app/context.h>
+#include <frame/frameGraph.h>
+#include <core/log.h>
+#include <app/scene.h>
+#include <frame/scheduler.h>
+#include <pipelines/shader.h>
 
 #include <kecs/kecs.h>
 #include <kgraph/runtime.h>

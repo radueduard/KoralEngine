@@ -8,7 +8,7 @@
 #include <fstream>
 #include <sstream>
 
-#include <shader.h>
+#include <pipelines/shader.h>
 
 #include <kecs/json.h>
 

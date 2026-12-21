@@ -22,8 +22,8 @@
 #include <string>
 #include <vector>
 
-#include <image.h>
-#include <resource.h>
+#include <resources/image.h>
+#include <core/resource.h>
 
 #include <kecs/kecs.h>
 #include <kgraph/runtime.h>
