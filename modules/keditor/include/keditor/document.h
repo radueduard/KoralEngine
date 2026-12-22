@@ -129,6 +129,11 @@ namespace keditor
          *        (kgraph::Animate): each frame of the scene playing, after its scripts' updates.
          */
         void Animate(float delta);
+        /**
+         * @brief Which document this is, of all this program has made: never 0, and never another's. What tells one from
+         *        the one it replaced, which its address does not: a new document can be where one that is gone was.
+         */
+        [[nodiscard]] std::uint64_t Number() const { return _number; }
         /** @brief Goes up with every change: what an interface built from the document watches. */
         [[nodiscard]] std::uint64_t Revision() const { return _revision; }
         /**
@@ -837,6 +842,7 @@ namespace keditor
         std::set<std::filesystem::path> _partsToRecord;
         std::map<std::string, std::vector<std::string>> _scriptPieces;      // each script declared, by name: the pieces it takes     // models a scene loaded has parts of, whose parts are given IDs once each is read
         std::vector<std::pair<std::filesystem::path, kecs::Entity>> _toFollow;      // a model being read, and an entity to follow its material
+        std::uint64_t _number = 0;              // which of all documents it is
         std::uint64_t _revision = 0, _saved = 0;
         std::uint64_t _moves = 0;                       // of _revision, the changes that were only an entity moved
         std::uint64_t _reported = 0;

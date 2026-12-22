@@ -97,6 +97,20 @@ namespace kgraph
             return {};
         }
 
+        /** What an image of @p format is cleared to for @p color: its numbers, whole ones where the format holds those. */
+        inline kor::ClearColor ClearedTo(const kor::Vec4& color, const kor::Image::Format format)
+        {
+            const char kind = TexelLayoutOf(FormatName(format)).kind;
+            const auto each = [&](const auto to, const double least, const double most) {
+                auto whole = to;
+                for (int i = 0; i < 4; ++i) whole[i] = static_cast<std::remove_cvref_t<decltype(whole[0])>>(std::clamp(std::trunc(static_cast<double>(color[i])), least, most));
+                return kor::ClearColor(whole);
+            };
+            if (kind == 'U') return each(kor::UVec4(0u), 0.0, 4294967295.0);
+            if (kind == 'I') return each(kor::IVec4(0), -2147483648.0, 2147483647.0);
+            return color;
+        }
+
         /** What one input of a node comes to: a value, or the resource it is wired to. */
         struct Resolved {
             Value value;

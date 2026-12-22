@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <app/scene.h>
 
@@ -85,7 +86,7 @@ namespace keditor
         std::filesystem::path _file;
         std::unique_ptr<Document> _document;
         InterfaceHost _interfaces;              // what the scripts show over the game: here, when this is the game's window
-        std::unique_ptr<Document> _replaced;    // the one before, until the frame it was drawn in is done
+        std::vector<std::unique_ptr<Document>> _replaced;   // those before, until the frame one was drawn in is done
         std::string _error;
         bool _playing = true;
         std::uint64_t _restarts = 0;
@@ -93,7 +94,8 @@ namespace keditor
         const kor::Input* _input = nullptr;
         const kor::Window* _inputWindow = nullptr;      // whose that input is: the size its mouse is in
         bool _edited = false;
-        std::unique_ptr<keditor::Overlay> _overlay, _overlayBefore;     // (the one before, as _replaced is kept)
+        std::unique_ptr<keditor::Overlay> _overlay;
+        std::vector<std::unique_ptr<keditor::Overlay>> _overlaysBefore;     // (those before, as _replaced are kept)
     };
 
     /**
@@ -131,7 +133,7 @@ namespace keditor
     private:
         PlayScene& _play;
         InterfaceHost _interfaces;              // what the scripts show over the game: here, in the Game panel
-        const Document* _following = nullptr;
+        std::uint64_t _following = 0;           // the document its runtime follows, by its number
         std::unique_ptr<kgraph::Runtime> _runtime, _before;     // (the one before, until the frame it was drawn in is done)
         std::uint64_t _seen = 0, _restarts = 0;
         bool _shown = false, _enabled = true;     // not drawn until whoever shows it says it is seen

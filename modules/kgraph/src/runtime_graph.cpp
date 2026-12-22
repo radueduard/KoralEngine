@@ -397,7 +397,7 @@ namespace kgraph
             instances->capacity = std::bit_ceil(std::max<std::size_t>(found->second.listed->Rows(), 64));
             auto buffer = kor::Buffer::RawBuilder {}.SetRawSize(static_cast<kor::i64>(instances->capacity * instancing->stride))
                 .SetUsage(kor::Flags<kor::Buffer::Usage>(kor::Buffer::Usage::eStorage) | kor::Buffer::Usage::eTransferSrc)
-                .SetType(kor::Buffer::Type::eDynamic).SetIsPerFrame(true).Build();
+                .SetType(kor::Buffer::Type::eDeviceDynamic).SetIsPerFrame(true).Build();
             if (!buffer.Valid()) return Fail(buffer.Failure() ? buffer.Failure()->message : std::format("'{}' could not be made a buffer", port));
             instances->buffer = kor::ResourceRef<kor::Buffer>(buffer);
             instances->held = MakeResource(std::move(buffer));
@@ -424,7 +424,7 @@ namespace kgraph
             if (files.skinning) return files.skinning;
             auto buffer = kor::Buffer::RawBuilder {}.SetRawSize(static_cast<kor::i64>(Skinning::Capacity * sizeof(kecs::Mat4)))
                 .SetUsage(kor::Flags<kor::Buffer::Usage>(kor::Buffer::Usage::eStorage))
-                .SetType(kor::Buffer::Type::eDynamic).SetIsPerFrame(true).Build();
+                .SetType(kor::Buffer::Type::eDeviceDynamic).SetIsPerFrame(true).Build();
             if (!buffer.Valid()) return nullptr;
             auto made = std::make_shared<Skinning>();
             made->buffer = kor::ResourceRef<kor::Buffer>(buffer);

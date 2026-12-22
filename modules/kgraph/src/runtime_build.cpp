@@ -1291,25 +1291,18 @@ namespace kgraph
                 } else {
                     if (lacks(**target, kor::Image::Usage::eTransferDst)) return Fail("the image needs eTransferDst among its usage, to be cleared");
                     const auto ref = ImageRefOf(target->get());
-                    // What is cleared to is the bits of a clear value: a depth image's depth and stencil, and an image of whole
-                    // numbers' numbers, are those bits, not the floats a colour is.
                     const std::string format = FormatName(ref->PixelFormat());
-                    const TexelLayout texel = TexelLayoutOf(format);
-                    const auto bits = [](const std::uint32_t whole) { return std::bit_cast<float>(whole); };
                     if (format.starts_with("eD") || format.starts_with("eS8")) {
                         const double depth = num("depth", 1.0, 0.0, 1.0);
                         const double stencil = num("stencil", 0.0, 0.0, 255.0);
                         if (!wrong.empty()) return Fail(wrong);
-                        color = kor::Vec4(static_cast<float>(depth), bits(static_cast<std::uint32_t>(stencil)), 0.f, 0.f);
-                    } else if (texel.kind == 'U' || texel.kind == 'I') {
-                        for (int i = 0; i < 4; ++i) {
-                            const double n = std::trunc(static_cast<double>(color[i]));
-                            color[i] = texel.kind == 'U' ? bits(static_cast<std::uint32_t>(std::clamp(n, 0.0, 4294967295.0)))
-                                                         : bits(std::bit_cast<std::uint32_t>(static_cast<std::int32_t>(std::clamp(n, -2147483648.0, 2147483647.0))));
-                        }
+                        plan->record = [depth, stencil, ref](kor::CommandBuffer& cb, const PassContext&) {
+                            cb.ClearDepthStencilImage(ref, static_cast<float>(depth), static_cast<kor::u32>(stencil));
+                        };
+                    } else {
+                        plan->record = [cleared = ClearedTo(color, ref->PixelFormat()), ref](kor::CommandBuffer& cb, const PassContext&) { cb.ClearColorImage(ref, cleared); };
                     }
                     plan->uses.push_back({ MemberOf(ref), false, true });
-                    plan->record = [color, ref](kor::CommandBuffer& cb, const PassContext&) { cb.ClearColorImage(ref, color); };
                 }
             } else if (node.type == "Blit") {
                 const auto source = image("source");
@@ -1823,7 +1816,11 @@ namespace kgraph
                 render.SetColorLoadOperation(loadOf("colorLoad")).SetDepthLoadOperation(loadOf("depthLoad")).SetStencilLoadOperation(loadOf("stencilLoad"));
                 render.SetColorStoreOperation(storeOf("colorStore")).SetDepthStoreOperation(storeOf("depthStore")).SetStencilStoreOperation(storeOf("stencilStore"));
                 if (const auto color = several("clearColor", 4, "red, green, blue, alpha"))
-                    for (kor::u32 i = 0; i < framebuffer->ColorAttachmentCount(); ++i) render.SetClearColor(i, kor::Vec4((*color)[0], (*color)[1], (*color)[2], (*color)[3]));
+                    for (kor::u32 i = 0; i < framebuffer->ColorAttachmentCount(); ++i) {
+                        const kor::Vec4 given((*color)[0], (*color)[1], (*color)[2], (*color)[3]);
+                        const auto view = framebuffer->ColorAttachment(i);
+                        render.SetClearColor(i, view.Valid() ? ClearedTo(given, view->SourceImage()->PixelFormat()) : kor::ClearColor(given));
+                    }
                 if (has("clearDepth")) render.SetClearDepth(static_cast<float>(num("clearDepth", 1, 0, 1)));
                 if (has("clearStencil")) render.SetClearStencil(static_cast<kor::i32>(whole("clearStencil")));
 

@@ -1,4 +1,5 @@
 #include "support.h"
+#include "test_api.h"
 
 #include <kecs/json.h>
 
@@ -53,7 +54,7 @@ namespace {
     public:
         void SetUp() override {
             try {
-                s_app = std::make_unique<kor::App>(kor::AppSettings { .platform = kor::WindowPlatform::eNone });
+                s_app = std::make_unique<kor::App>(TestSettings());
                 kor::Shader::AddSearchPath(KGRAPH_TEST_SHADERS);
                 kor::Shader::AddSearchPath(KGRAPH_PACKAGE_SHADERS);     // the engine's modules: `import entity;`
             } catch (const std::exception& e) {

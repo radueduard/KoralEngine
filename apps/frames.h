@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <cstdio>
 #include <functional>
+#include <string_view>
 
 #include <app/app.h>
 
@@ -11,6 +13,14 @@
 
 namespace apps
 {
+    /** The graphics API `--api <name>` asks for: vulkan, or dx12 on Windows. */
+    inline kor::API ApiNamed(const std::string_view name)
+    {
+        if (name == "dx12") return kor::API::eDirectX12;
+        if (name != "vulkan") std::fprintf(stderr, "--api: there is no '%.*s': vulkan or dx12. This is on Vulkan.\n", static_cast<int>(name.size()), name.data());
+        return kor::API::eVulkan;
+    }
+
     /**
      * Frames until no window is left — or, @p frames given, so many — with @p scripts following the document @p open
      * gives (null for none) between each. A run of so many frames waits for the scripts to be compiled before its

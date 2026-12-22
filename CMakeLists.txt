@@ -103,7 +103,9 @@ if(Koral_FOUND)
         add_custom_command(TARGET ${program} POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different ${runtime} $<TARGET_RUNTIME_DLLS:${program}> "$<TARGET_FILE_DIR:${program}>"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${KORAL_ENGINE_SDK}/bin/modules" "$<TARGET_FILE_DIR:${program}>/modules"
-            COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${KORAL_ENGINE_SDK}/share/Koral/shaders" "$<TARGET_FILE_DIR:${program}>/shaders"
+            # Cleared first: a shader Koral no longer ships would still be found here, before one of the project's of its name.
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "$<TARGET_FILE_DIR:${program}>/shaders"
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${KORAL_ENGINE_SDK}/share/Koral/shaders" "$<TARGET_FILE_DIR:${program}>/shaders"
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${KORAL_ENGINE_SDK}/share/Koral/assets" "$<TARGET_FILE_DIR:${program}>/assets"
             COMMAND_EXPAND_LISTS
             VERBATIM)

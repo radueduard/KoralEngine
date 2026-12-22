@@ -12,6 +12,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import koral.App
+import koral.API
 import koral.AppSettings
 import koral.OffscreenSettings
 import koral.Resource
@@ -32,7 +33,7 @@ class ScriptsTest {
 
     @Test
     fun scriptsRunAreEditedAndLoadedAgain() {
-        App(AppSettings(platform = WindowPlatform.eNone)).use { app ->
+        App(AppSettings(api = if (System.getenv("KORAL_TEST_API") == "dx12") API.eDirectX12 else API.eVulkan, platform = WindowPlatform.eNone)).use { app ->
             EngineLibrary.load()
             app.loadLibrary(EngineLibrary.path.toString())
             val scene = app.openOffscreen("Play", OffscreenSettings(title = "play", width = 32, height = 32))

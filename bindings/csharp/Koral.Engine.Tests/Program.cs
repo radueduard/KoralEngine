@@ -21,7 +21,7 @@ if (Directory.Exists(scripts)) Directory.Delete(scripts, true);
 Directory.CreateDirectory(scripts);
 void Write(string file, string source) => File.WriteAllText(Path.Combine(scripts, file), source);
 
-using var app = new App(new AppSettings { Platform = WindowPlatform.eNone });
+using var app = new App(new AppSettings { Api = Environment.GetEnvironmentVariable("KORAL_TEST_API") == "dx12" ? API.eDirectX12 : API.eVulkan, Platform = WindowPlatform.eNone });
 EngineLibrary.Load();     // as Koral's modules are loaded: see Load
 app.LoadLibrary(EngineLibrary.Path);
 var scene = app.OpenOffscreen("Play", new OffscreenSettings { Title = "play", Extent = new UVec2(32, 32) });

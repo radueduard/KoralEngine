@@ -10,6 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import koral.App
+import koral.API
 import koral.AppSettings
 import koral.Buffer
 import koral.BufferType
@@ -38,7 +39,7 @@ class ShadowGateTest {
     fun aScriptMovesTheLightAndAGraphicsScriptMakesItsCamera() {
         val project = System.getProperty("koral.engine.test.shadowProject")
         assumeTrue(project != null && Files.exists(Path.of(project, "project.json")), "the engine's own gate makes the project first")
-        App(AppSettings(platform = WindowPlatform.eNone)).use { app ->
+        App(AppSettings(api = if (System.getenv("KORAL_TEST_API") == "dx12") API.eDirectX12 else API.eVulkan, platform = WindowPlatform.eNone)).use { app ->
             EngineLibrary.load()
             app.loadLibrary(EngineLibrary.path.toString())
             val scene = app.openOffscreen("Play", OffscreenSettings(title = "shadow", width = 32, height = 32), SceneArgs().with("project", project))

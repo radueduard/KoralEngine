@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <set>
 #include <cmath>
 #include <cctype>
@@ -140,6 +141,8 @@ namespace keditor
 
     Document::Document(kor::FrameGraph& frameGraph) : _frameGraph(&frameGraph), _runtime(std::make_unique<kgraph::Runtime>(frameGraph, &_world))
     {
+        static std::atomic<std::uint64_t> made = 0;
+        _number = ++made;
         Documents()[_frameGraph] = this;
         kgraph::RegisterCodecs(_codecs, _runtime.get());
         _world.Id<Label>();

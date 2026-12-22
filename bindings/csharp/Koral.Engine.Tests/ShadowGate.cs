@@ -79,7 +79,7 @@ internal static class ShadowGate
         Write("Lamp.cs", LightAlongX);
         Write("LightCamera.cs", Camera);
 
-        using var app = new App(new AppSettings { Platform = WindowPlatform.eNone });
+        using var app = new App(new AppSettings { Api = Environment.GetEnvironmentVariable("KORAL_TEST_API") == "dx12" ? API.eDirectX12 : API.eVulkan, Platform = WindowPlatform.eNone });
         EngineLibrary.Load();     // as Koral's modules are loaded: see Load
         app.LoadLibrary(EngineLibrary.Path);
         var scene = app.OpenOffscreen("Play", new OffscreenSettings { Title = "shadow", Extent = new UVec2(32, 32) }, new SceneArgs().Set("project", project));

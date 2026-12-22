@@ -29,6 +29,11 @@ string(CONFIGURE [[
 ]] code @ONLY)
 install(CODE "${code}")
 
+# The Direct3D that Koral's DirectX 12 backend runs on.
+if(IS_DIRECTORY "${KORAL_ENGINE_SDK}/bin/D3D12")
+    install(DIRECTORY "${KORAL_ENGINE_SDK}/bin/D3D12" DESTINATION .)
+endif()
+
 # The Koral SDK's modules, shaders and assets: Koral finds them where Koral.dll is.
 install(DIRECTORY "${KORAL_ENGINE_SDK}/bin/modules/" DESTINATION modules FILES_MATCHING PATTERN "*.dll")
 install(DIRECTORY "${KORAL_ENGINE_SDK}/share/Koral/shaders/" DESTINATION shaders)

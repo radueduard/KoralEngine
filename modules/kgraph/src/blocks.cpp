@@ -142,6 +142,19 @@ namespace kgraph
         void Flatten(const Module& module, std::uint32_t id, const std::string& prefix, std::uint32_t base, std::vector<BlockField>& out, int depth = 0);
 
         /**
+         * The array a struct of the compiler's own holds, or 0: Slang lays an array inside a struct out as a struct of one
+         * member, `data`, to give it its strides. The field is the array, by the name the shader gave it.
+         */
+        std::uint32_t Wrapped(const Module& module, const std::uint32_t id)
+        {
+            const Type* type = module.Find(id);
+            if (!type || type->op != OpTypeStruct || type->members.size() != 1) return 0;
+            const Type* held = module.Find(type->members[0]);
+            const auto named = module.names.find(id);
+            return held && held->op == OpTypeArray && named != module.names.end() && named->second.starts_with("_Array_") ? type->members[0] : 0;
+        }
+
+        /**
          * One member's values, of type @p of, as fields: a value is one; a struct its own, each by its path; an array of
          * values one field of so many; an array of structs or of arrays — the first 64 of it — each element by itself
          * (`name[1]`), an array of arrays so as many fields each an array.
@@ -169,6 +182,7 @@ namespace kgraph
                 out.push_back(std::move(*field));
                 return;
             }
+            if (const std::uint32_t array = Wrapped(module, of)) { Place(module, array, name, offset, member, out, depth + 1); return; }
             if (each->op == OpTypeStruct) { Flatten(module, of, name + ".", offset, out, depth + 1); return; }
             auto field = Leaf(module, of, Module::At(module.matrixStrides, member), module.rowMajor.contains(member));
             if (!field) return;     // an array with no end inside an element

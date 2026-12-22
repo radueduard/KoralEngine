@@ -128,8 +128,8 @@ namespace keditor
     }
     void PlayScene::Update()
     {
-        _overlayBefore.reset();
-        _replaced.reset();      // the frame it may have been drawn in is done
+        _overlaysBefore.clear();
+        _replaced.clear();      // the frame one may have been drawn in is done
         if (_onFrame) _onFrame();
         if (!_document || !_playing) return;
         _document->Scripts().Update(static_cast<float>(Time::FrameTime()));
@@ -164,9 +164,9 @@ namespace keditor
     {
         _interfaces.Clear(Graph());
         if (_document) Scenes().erase(_document.get());
-        _overlayBefore.reset();
+        _overlaysBefore.clear();
         _overlay.reset();
-        _replaced.reset();
+        _replaced.clear();
         _document.reset();
     }
 
@@ -176,7 +176,13 @@ namespace keditor
         // frame, this frame has drawn with what it holds and is not finished with it. Its passes come out of the
         // graph when it goes, which is before anything is recorded again.
         _interfaces.Clear(Graph());     // what the document's scripts showed goes with it
-        if (_document) { Scenes().erase(_document.get()); _replaced = std::move(_document); _overlayBefore = std::move(_overlay); }
+        // Every one replaced this frame is kept, not only the last: the first is the one it has drawn with, and that another
+        // view of the scene (GameScene) still follows.
+        if (_document) {
+            Scenes().erase(_document.get());
+            _replaced.push_back(std::move(_document));
+            if (_overlay) _overlaysBefore.push_back(std::move(_overlay));
+        }
         _document = std::make_unique<Document>(Graph());
         if (_edited) _overlay = std::make_unique<keditor::Overlay>(Graph(), _document->World());
         Scenes()[_document.get()] = this;
@@ -200,11 +206,11 @@ namespace keditor
         if (!_shown) { _interfaces.Clear(Graph()); return; }
         // A scene started over is another document: the runtime that followed the one before goes, a frame later.
         Document& document = _play.Doc();
-        if (&document != _following || !_runtime) {
+        if (document.Number() != _following || !_runtime) {
             _interfaces.Clear(Graph());
             _before = std::move(_runtime);
             _runtime = std::make_unique<kgraph::Runtime>(Graph(), &document.World(), document.Runtime());
-            _following = &document;
+            _following = document.Number();
             _seen = 0;
         }
         if (const std::uint64_t revision = document.Runtime().Revision(); revision != _seen) {
@@ -233,7 +239,7 @@ namespace keditor
         _interfaces.Clear(Graph());
         _runtime.reset();
         _before.reset();
-        _following = nullptr;
+        _following = 0;
     }
 
     bool PlayScene::Open(const std::filesystem::path& file, std::string& error)

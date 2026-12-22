@@ -52,13 +52,14 @@ int main(const int argc, char** argv)
     std::filesystem::path given;
     long frames = 0;    // 0: until the window is closed
     bool vsync = true;  // frames wait for the display; --no-vsync draws them as fast as they are made
-    // --validate: Vulkan's validation layer checks every call, as a debug build of the framework asks it to when the
+    // --validate: Vulkan's validation layer, or DirectX 12's debug layer, checks every call, as a debug build of the framework asks it to when the
     // layer is installed. It costs a fifth of a frame and more in a scene of many draws, so it is for whoever asks.
     bool validate = false;
     bool timings = false;   // --timings, with --frames: what the frames took, and what each pass of them did
     std::string captured, captureFile;  // --capture <node> <file.ppm>, with --frames: the node's picture after the last frame
     std::string debugView;              // --debug-view <node>: a DebugView shown, as an editor's scene view would show it
     std::string screenshot;             // --screenshot <file.ppm>, with --frames: the window as it was shown last
+    kor::API api = kor::API::eVulkan;   // --api vulkan | dx12
     kor::WindowPlatform platform = kor::WindowPlatform::eAuto;     // --platform x11 | wayland
     double rate = 60.0;     // --rate: frames a second, run with no window — nothing waits for a display then
     for (int i = 1; i < argc; ++i) {
@@ -70,6 +71,7 @@ int main(const int argc, char** argv)
         else if (std::strcmp(argv[i], "--debug-view") == 0 && i + 1 < argc) debugView = argv[++i];
         else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshot = argv[++i];
         else if (std::strcmp(argv[i], "--rate") == 0 && i + 1 < argc) { const std::string_view given = argv[++i]; std::from_chars(given.data(), given.data() + given.size(), rate); rate = std::max(rate, 0.0); }
+        else if (std::strcmp(argv[i], "--api") == 0 && i + 1 < argc) api = apps::ApiNamed(argv[++i]);
         else if (std::strcmp(argv[i], "--platform") == 0 && i + 1 < argc) {
             const std::string_view which = argv[++i];
             platform = which == "x11" ? kor::WindowPlatform::eX11 : which == "wayland" ? kor::WindowPlatform::eWayland : kor::WindowPlatform::eAuto;
@@ -100,6 +102,7 @@ int main(const int argc, char** argv)
 
 #ifdef _WIN32
     if (!validate && !std::getenv("VK_LOADER_LAYERS_DISABLE")) _putenv_s("VK_LOADER_LAYERS_DISABLE", "*validation*");
+    if (!std::getenv("KORAL_DX12_DEBUG")) _putenv_s("KORAL_DX12_DEBUG", validate ? "1" : "0");      // the same on DirectX 12
 #else
     if (!validate) setenv("VK_LOADER_LAYERS_DISABLE", "*validation*", 0);   // (not over what the environment already says)
 #endif
@@ -108,7 +111,7 @@ int main(const int argc, char** argv)
     if (windowless) std::fprintf(stderr, "koral-play: '%s' shows nothing (no Screen): it runs with no window, %g frames a second\n", scene.filename().string().c_str(), rate);
     khost::Scripts scripts;
     scripts.WarmUp(project.directory);      // a Kotlin project's compiler, warmed while the window and the scene are made
-    kor::App app(kor::AppSettings { .platform = windowless ? kor::WindowPlatform::eNone : platform });
+    kor::App app(kor::AppSettings { .api = api, .platform = windowless ? kor::WindowPlatform::eNone : platform });
     if (!project.directory.empty()) project.Use();
     auto play = std::make_unique<keditor::PlayScene>(scene);
     keditor::PlayScene* running = play.get();

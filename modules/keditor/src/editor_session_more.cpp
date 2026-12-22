@@ -10,8 +10,8 @@ namespace keditor
     void Session::TrackUndo(const float seconds, const bool busy)
     {
         Document& doc = Doc();
-        if (&doc != _undoOf) {
-            _undoOf = &doc;
+        if (doc.Number() != _undoOf) {
+            _undoOf = doc.Number();
             _undo.clear();
             _redo.clear();
             _now = { doc.Graph().ToJson(), doc.WorldJson() };

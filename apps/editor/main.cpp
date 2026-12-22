@@ -1,4 +1,4 @@
-// The Koral Engine editor: `koral-editor [project folder] [--frames N] [--no-vsync] [--validate] [--arrange]`. With no project it opens the one
+// The Koral Engine editor: `koral-editor [project folder] [--frames N] [--no-vsync] [--validate] [--api dx12] [--arrange]`. With no project it opens the one
 // this user said to start with (Project, Open at startup), or else the engine's own: Forward+, made with nodes (forward-plus, in the projects folder).
 // A project's scripts — in C# or in Kotlin, as the project says — are run inside this program: .NET or a JVM is started
 // in it the first time a project needs one, and the scripts are compiled and run on the scene that is open (khost).
@@ -25,11 +25,12 @@ int main(const int argc, char** argv)
     std::filesystem::path project;
     long frames = 0;    // 0: until the window is closed
     bool vsync = true;  // frames wait for the display; --no-vsync draws them as fast as they are made
-    // --validate: Vulkan's validation layer checks every call, as a debug build of the framework asks it to when the
+    // --validate: Vulkan's validation layer, or DirectX 12's debug layer, checks every call, as a debug build of the framework asks it to when the
     // layer is installed. It costs a fifth of a frame and more in a scene of many draws, so it is for whoever asks.
     bool validate = false;
     bool arrange = false;
     std::string sceneName;  // --scene <name>: the project's scene to open, rather than the one it starts with
+    kor::API api = kor::API::eVulkan;   // --api vulkan | dx12
     kor::WindowPlatform platform = kor::WindowPlatform::eAuto;     // --platform x11 | wayland
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frames = std::strtol(argv[++i], nullptr, 10);
@@ -37,6 +38,7 @@ int main(const int argc, char** argv)
         else if (std::strcmp(argv[i], "--validate") == 0) validate = true;
         else if (std::strcmp(argv[i], "--arrange") == 0) arrange = true;
         else if (std::strcmp(argv[i], "--scene") == 0 && i + 1 < argc) sceneName = argv[++i];
+        else if (std::strcmp(argv[i], "--api") == 0 && i + 1 < argc) api = apps::ApiNamed(argv[++i]);
         else if (std::strcmp(argv[i], "--platform") == 0 && i + 1 < argc) {
             const std::string_view which = argv[++i];
             platform = which == "x11" ? kor::WindowPlatform::eX11 : which == "wayland" ? kor::WindowPlatform::eWayland : kor::WindowPlatform::eAuto;
@@ -50,12 +52,13 @@ int main(const int argc, char** argv)
 
 #ifdef _WIN32
     if (!validate && !std::getenv("VK_LOADER_LAYERS_DISABLE")) _putenv_s("VK_LOADER_LAYERS_DISABLE", "*validation*");
+    if (!std::getenv("KORAL_DX12_DEBUG")) _putenv_s("KORAL_DX12_DEBUG", validate ? "1" : "0");      // the same on DirectX 12
 #else
     if (!validate) setenv("VK_LOADER_LAYERS_DISABLE", "*validation*", 0);   // (not over what the environment already says)
 #endif
     khost::Scripts scripts;     // before the editor: what its Problems ask whether the scripts run
     scripts.WarmUp(project);    // a Kotlin project's compiler, warmed while the window and the scene are made
-    kor::App app(kor::AppSettings { .platform = platform });
+    kor::App app(kor::AppSettings { .api = api, .platform = platform });
     auto scene = std::make_unique<keditor::EditorScene>(project);
     keditor::EditorScene* editor = scene.get();
     // As this user last left it — not for a run of so many frames, or one that arranges and saves.

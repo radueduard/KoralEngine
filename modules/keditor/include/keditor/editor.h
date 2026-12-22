@@ -1208,7 +1208,7 @@ namespace keditor
             std::uint64_t saved = 0;            // the document's revision when the prefab was last saved or opened
         };
         std::optional<OpenPrefabState> _prefab;
-        const Document* _undoOf = nullptr;      // the document those are states of: another one starts over
+        std::uint64_t _undoOf = 0;      // the document those are states of, by its number: another one starts over
         std::uint64_t _undoRevision = 0;
         float _undoQuiet = 0.f;
         bool _undoPending = false;              // something was done since _now was taken

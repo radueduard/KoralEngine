@@ -1,5 +1,6 @@
 // kgraph: a buffer as a shader lays it out, read from its SPIR-V (blocks.h) — of what a ShaderBuffer fills: fields of
-// 16 and 64 bits, arrays of arrays, and what a block has before its array. Compiled from GLSL, which says all three.
+// 16 and 64 bits, arrays of arrays, and what a block has before its array. That last is written in Slang's GLSL syntax (a
+// first line of #version), which has blocks with fields before their array.
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -17,12 +18,12 @@
 namespace {
     namespace fs = std::filesystem;
 
-    /** The blocks of a compute shader of @p source, compiled from GLSL. */
+    /** The blocks of a compute shader of @p source, compiled from Slang. */
     std::vector<kgraph::BlockLayout> Blocks(const std::string& name, const std::string& source)
     {
-        const fs::path file = fs::temp_directory_path() / std::format("kgraph-blocks-{}.comp.glsl", name);
+        const fs::path file = fs::temp_directory_path() / std::format("kgraph-blocks-{}.slang", name);
         std::ofstream(file) << source;
-        const auto shader = kor::Shader::Builder {}.SetLang<kor::Shader::Lang::eGLSL>().SetStage(kor::Shader::Stage::eCompute).SetPath(file).Build();
+        const auto shader = kor::Shader::Builder {}.SetPath(file).SetEntryPoint("computeMain").Build();
         fs::remove(file);
         if (!shader.Valid()) {
             ADD_FAILURE() << "did not compile: " << (shader.Failure() ? shader.Failure()->message : std::string());
@@ -50,7 +51,8 @@ TEST_F(BlockTest, WhatABlockHasBeforeItsArrayIsTheBuffersOwn) {
 layout(local_size_x = 1) in;
 struct Light { vec4 color; float grid[2][3]; };
 layout(std430, binding = 0) buffer Lights { uint count; float scale; Light lights[]; } lit;
-void main() { lit.lights[gl_GlobalInvocationID.x].color *= lit.scale * float(lit.count) + lit.lights[0].grid[1][2]; }
+[shader("compute")]
+void computeMain() { lit.lights[gl_GlobalInvocationID.x].color *= lit.scale * float(lit.count) + lit.lights[0].grid[1][2]; }
 )");
     const auto* lights = Named(blocks, "lit");
     ASSERT_NE(lights, nullptr) << "the block, by what the shader calls it";

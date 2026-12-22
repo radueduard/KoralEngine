@@ -1928,6 +1928,30 @@ TEST_F(EditorTest, EveryKindOfShaderIsMadeAndBuilt) {
 
 // A shader and a script are made from the editor: a file in the project to start from, which a pipeline can name
 // as it is and a script host loads.
+// Scenes replaced one after another with no frame between: each is another document, though it may well be where the one
+// before it was in memory. The Game panel follows the last of them, and nothing of an earlier one is there to undo.
+TEST_F(EditorTest, ScenesReplacedWithinAFrameAreToldApart) {
+    const auto directory = std::filesystem::temp_directory_path() / "keditor-tests" / "replaced";
+    std::filesystem::remove_all(directory);
+    Open();
+    ASSERT_TRUE(Session().NewProject(directory));
+    ASSERT_TRUE(Session().NewStandardScene());
+    for (int round = 0; round < 5; ++round) {
+        Session().StartPlaying();       // the Game panel is seen
+        for (int i = 0; i < 3; ++i) Frame();
+        ASSERT_NE(Session().Game()->Runtime(), nullptr);
+        Session().Stop();
+        Doc().CreateEntity("Of the scene before");
+        for (int i = 0; i < 200 && !Session().CanUndo(); ++i) Frame();
+        EXPECT_TRUE(Session().CanUndo());
+        ASSERT_TRUE(Session().NewLitScene());
+        ASSERT_TRUE(Session().NewStandardScene());
+        Frame();
+        EXPECT_FALSE(Session().CanUndo()) << "round " << round;
+        EXPECT_EQ(Session().Game()->Runtime()->Current().ToJson(), Doc().Graph().ToJson()) << "round " << round;
+    }
+}
+
 TEST_F(EditorTest, ShadersAndScriptsAreMadeFromTheEditor) {
     const auto directory = std::filesystem::temp_directory_path() / "keditor-tests" / "assets";
     std::filesystem::remove_all(directory);

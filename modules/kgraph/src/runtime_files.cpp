@@ -1934,7 +1934,7 @@ namespace kgraph
             mapped->capacity = mapped->most > 0 ? earlier + mapped->most : std::bit_ceil(std::max<std::size_t>(count, 1));
             mapped->bytes.assign(layout.first + mapped->capacity * layout.stride, std::byte { 0 });
             auto buffer = kor::Buffer::RawBuilder{}.SetRawSize(static_cast<kor::i64>(mapped->bytes.size()))
-                .SetUsage(kor::Flags<kor::Buffer::Usage>(layout.storage ? kor::Buffer::Usage::eStorage : kor::Buffer::Usage::eUniform) | kor::Buffer::Usage::eTransferSrc).SetType(kor::Buffer::Type::eDynamic).SetIsPerFrame(true).Build();
+                .SetUsage(kor::Flags<kor::Buffer::Usage>(layout.storage ? kor::Buffer::Usage::eStorage : kor::Buffer::Usage::eUniform) | kor::Buffer::Usage::eTransferSrc).SetType(kor::Buffer::Type::eDeviceDynamic).SetIsPerFrame(true).Build();
             if (!buffer.Valid()) return Fail(buffer.Failure() ? buffer.Failure()->message : std::string("its buffer could not be made"));
             mapped->buffer = kor::ResourceRef<kor::Buffer>(buffer);
             mapped->held = MakeResource(std::move(buffer));
@@ -2216,7 +2216,7 @@ namespace kgraph
             }
             packed->bounded = anyBounds;
             auto table = kor::Buffer::RawBuilder {}.SetRawSize(static_cast<kor::i64>(std::max<std::size_t>(bytes.size(), 48)))
-                .SetUsage(kor::Flags<kor::Buffer::Usage>(kor::Buffer::Usage::eStorage) | kor::Buffer::Usage::eTransferSrc).SetType(kor::Buffer::Type::eDynamic).Build();
+                .SetUsage(kor::Flags<kor::Buffer::Usage>(kor::Buffer::Usage::eStorage) | kor::Buffer::Usage::eTransferSrc).SetType(kor::Buffer::Type::eDeviceDynamic).Build();
             if (!table.Valid()) return Fail("its ranges could not be made a buffer");
             table->Write(std::span<const std::byte>(bytes));
             Held rangeBuffer = MakeResource(std::move(table));
@@ -2439,7 +2439,7 @@ namespace kgraph
             }
             const auto buffer = [](const kor::u64 bytes, kor::ResourceRef<kor::Buffer>& written) -> Held {
                 auto made = kor::Buffer::RawBuilder {}.SetRawSize(static_cast<kor::i64>(std::max<kor::u64>(bytes, 16)))
-                    .SetUsage(kor::Flags<kor::Buffer::Usage>(kor::Buffer::Usage::eStorage) | kor::Buffer::Usage::eTransferSrc).SetType(kor::Buffer::Type::eDynamic).Build();
+                    .SetUsage(kor::Flags<kor::Buffer::Usage>(kor::Buffer::Usage::eStorage) | kor::Buffer::Usage::eTransferSrc).SetType(kor::Buffer::Type::eDeviceDynamic).Build();
                 if (!made.Valid()) return nullptr;
                 written = kor::ResourceRef<kor::Buffer>(made);
                 return MakeResource(std::move(made));
@@ -2578,7 +2578,7 @@ namespace kgraph
                       .SetType(kor::Buffer::Type::eDeviceLocal).Build()
                 : kor::Buffer::RawBuilder {}.SetRawSize(static_cast<kor::i64>(std::max<std::size_t>(bytes.size(), 20)))
                       .SetUsage(kor::Flags<kor::Buffer::Usage>(kor::Buffer::Usage::eIndirect) | kor::Buffer::Usage::eStorage | kor::Buffer::Usage::eTransferSrc)
-                      .SetType(kor::Buffer::Type::eDynamic).SetIsPerFrame(true).Build();
+                      .SetType(kor::Buffer::Type::eDeviceDynamic).SetIsPerFrame(true).Build();
             if (!buffer.Valid()) return Fail(buffer.Failure() ? buffer.Failure()->message : std::string("its buffer could not be made"));
             auto packed = std::make_shared<Packed>();
             packed->buffer = kor::ResourceRef<kor::Buffer>(buffer);

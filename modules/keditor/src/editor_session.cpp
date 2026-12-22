@@ -165,7 +165,7 @@ namespace keditor
         std::string error;
         if (!_play.Open(_project.ScenePath(_scene), error)) { Say(error, true); return; }
         _sceneWritten = std::filesystem::last_write_time(_project.ScenePath(_scene), ec);
-        _undoOf = nullptr;      // its history starts over from what was read
+        _undoOf = 0;      // its history starts over from what was read
         selectedNode.clear();
         selectedEntity = kecs::NullEntity;
         Say(said, failed);

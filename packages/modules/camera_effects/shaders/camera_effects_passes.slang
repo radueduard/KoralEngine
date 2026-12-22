@@ -119,7 +119,7 @@ void ghosts(uint3 id : SV_DispatchThreadID, uniform float strength, uniform floa
     }
     // The halo: a ring of what is bright, at a fixed width from the middle.
     const float2 ring = uv + KoralSafeNormalize(float3(toMiddle, 0.0), float3(1.0, 0.0, 0.0)).xy * 0.35;
-    sum += source.SampleLevel(linearSampler, ring, 0.0).rgb * pow(1.0 - abs(length(ring - 0.5) - 0.35) * 4.0, 4.0) * halo;
+    sum += source.SampleLevel(linearSampler, ring, 0.0).rgb * pow(max(1.0 - abs(length(ring - 0.5) - 0.35) * 4.0, 0.0), 4.0) * halo;
     target[id.xy] = float4(sum * strength, 1.0);
 }
 

@@ -24,7 +24,8 @@ A scene file holds the graph as [kgraph](kgraph.md) saves it and the world as [k
 A resource an entity holds is saved as the id of the node that makes it.
 
 `koral-editor` and `koral-play` take `--no-vsync`, to draw frames as fast as they are made rather than at
-the display's rate, and `--frames N` to stop after so many. `koral-editor <project> --arrange` puts every page of the
+the display's rate, `--frames N` to stop after so many, and `--api dx12` to run on DirectX 12 rather than Vulkan
+(on Windows). `koral-editor <project> --arrange` puts every page of the
 project's scene in order — Arrange every page — saves it and exits: a graph a script wrote, laid out as the editor
 would (its window is open while it does).
 

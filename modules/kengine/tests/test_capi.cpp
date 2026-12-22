@@ -17,6 +17,8 @@
 
 #include <koral_engine.h>
 
+#include "../../kgraph/tests/test_api.h"
+
 namespace {
     std::unique_ptr<kor::App> s_app;
     std::string s_reason = "no device";
@@ -25,7 +27,7 @@ namespace {
     public:
         void SetUp() override {
             try {
-                s_app = std::make_unique<kor::App>(kor::AppSettings { .platform = kor::WindowPlatform::eNone });
+                s_app = std::make_unique<kor::App>(TestSettings());
                 s_app->LoadLibrary(KENGINE_LIBRARY);
             } catch (const std::exception& e) {
                 s_reason = e.what();
