@@ -1,7 +1,7 @@
 # Koral Engine — plan
 
 Status: draft, 2026-10-08. This plan builds what [design.md](design.md) describes, in dependency order.
-Milestones prefixed **F** go in the framework (Koral, branch `v2-development`). Milestones prefixed **E** go
+Milestones prefixed **F** go in the framework (Koral, branch `main`). Milestones prefixed **E** go
 in this repository. Each milestone ends at a gate: what has to work, and be tested, before it is done.
 
 ```

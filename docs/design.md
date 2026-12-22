@@ -18,7 +18,7 @@ All three are tied together by **a visual, interactive description of render pas
 a node editor.
 
 The engine is written in C++ on top of the Koral framework (`/mnt/w/CLionProjects/Koral`, branch
-`v2-development`). Scripts are written in Kotlin. The engine lives in this repository, separate from
+`main`). Scripts are written in Kotlin. The engine lives in this repository, separate from
 the framework.
 
 ## Decided
