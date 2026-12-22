@@ -9,7 +9,7 @@ namespace keditor
 
     /**
      * @brief What runs a project's scripts inside the program the editor or the player is in: `koral-editor` and
-     *        `koral-play` have one (khost::Scripts), which starts .NET or a JVM in their own process. There is none
+     *        `koral-play` have one (khost::Scripts), which starts a JVM in their own process. There is none
      *        in the engine's library (koral-engine), whose scenes are run by whatever program loaded it.
      */
     class ScriptRuntime {

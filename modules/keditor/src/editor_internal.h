@@ -99,9 +99,6 @@ namespace keditor
             return (config && *config ? std::filesystem::path(config) : std::filesystem::path(home && *home ? home : ".") / ".config") / "koral-engine";
         }
 
-        /** Which language a project's scripts are in: 'k', 'c', or 0 when it has none. */
-        inline char ScriptLanguage(const Project& project) { return project.Language(); }
-    
         /** The designs a theme is in, as the theme file and the Settings menu name them. */
         constexpr std::pair<const char*, kui::ThemeDesign> ThemeDesigns[] { { "koral", kui::ThemeDesign::eKoral }, { "material", kui::ThemeDesign::eMaterial },
                                                                            { "cupertino", kui::ThemeDesign::eCupertino }, { "windows", kui::ThemeDesign::eFluent } };
@@ -334,27 +331,7 @@ void computeMain(uint3 id : SV_DispatchThreadID)
             return out;
         }
 
-        constexpr const char* CSharpScript = R"cs(// $NAME: a script. Its public fields are a component — shown in the inspector, saved with the scene. It is a Setup,
-// initialised once while the scene plays; it takes PerFrame to be called every frame (FixedStep for the game's steady
-// step, BeforeDraw to prepare what is drawn). Add it to an entity in the inspector.
-public sealed class $NAME : Setup, PerFrame
-{
-    public float Speed;         // a field starts at zero: set it in the inspector, or in Initialize
-
-    protected override void Initialize()
-    {
-        if (Speed == 0) Speed = 45;
-    }
-
-    public void Update(float delta)
-    {
-        // Turns its entity about the up axis, so many degrees a second.
-        World.SetRotation(Entity, World.RotationOf(Entity) + new Vec3(0, Speed * delta, 0));
-    }
-}
-)cs";
-
-        constexpr const char* KotlinScript = R"kt(// $NAME: a script. Its public vars are a component — shown in the inspector, saved with the scene. It is a Setup,
+        constexpr const char* EntityScriptSource = R"kt(// $NAME: a script. Its public vars are a component — shown in the inspector, saved with the scene. It is a Setup,
 // initialised once while the scene plays; it takes PerFrame to be called every frame (FixedStep for the game's steady
 // step, BeforeDraw to prepare what is drawn). Add it to an entity in the inspector.
 import koral.Vec3
@@ -375,30 +352,7 @@ class $NAME : Setup(), PerFrame {
 }
 )kt";
 
-        constexpr const char* CSharpResourceScript = R"cs(// $NAME: makes resources, and fills them on the CPU as they are made. A Script node names it, and gives each
-// resource it declares as an output, by its name: made as it is said here — or as the node says otherwise — and
-// filled by Init, again whenever it is made again or a field changes.
-public sealed class $NAME : ResourceScript
-{
-    public int Cells = 8;       // a field is the Script node's input, given there or wired
-
-    // What it makes: each argument one of what a node of its kind takes, by name. An ImageView, a BufferView and a
-    // Sampler are made as well; a view names what it is of, `image: nameof(Board)`.
-    public Image Board = new(format: "eRGBA8_UNORM", width: 256, height: 256);
-    public Sampler Nearest = new(minFilter: "eNearest", magFilter: "eNearest");
-
-    protected override void Init()
-    {
-        // A checkerboard, for an RGBA8 image: four bytes a texel, a uint each.
-        var texels = Board.As<uint>();
-        for (var y = 0; y < Board.Height; ++y)
-            for (var x = 0; x < Board.Width; ++x)
-                texels[y * Board.Width + x] = (x * Cells / Board.Width + y * Cells / Board.Height) % 2 == 0 ? 0xFFFFFFFFu : 0xFF000000u;
-    }
-}
-)cs";
-
-        constexpr const char* KotlinResourceScript = R"kt(// $NAME: makes resources, and fills them on the CPU as they are made. A Script node names it, and gives each
+        constexpr const char* ResourceScriptSource = R"kt(// $NAME: makes resources, and fills them on the CPU as they are made. A Script node names it, and gives each
 // resource it declares as an output, by its name: made as it is said here — or as the node says otherwise — and
 // filled by init, again whenever it is made again or a var changes.
 import koral.engine.ResourceScript
@@ -421,7 +375,7 @@ class $NAME : ResourceScript() {
 }
 )kt";
 
-        constexpr const char* KotlinPassScript = R"kt(// $NAME: a pass, written as Koral is. A ScriptPass node runs it: its @NodeInput members are the node's inputs —
+        constexpr const char* PassScriptSource = R"kt(// $NAME: a pass, written as Koral is. A ScriptPass node runs it: its @NodeInput members are the node's inputs —
 // resources wired to it, or values given there — and its @NodeOutput members what it gives, for what comes after to use.
 // initialize makes its pipelines and resources with Koral's builders, as the node is built; record records the frame's
 // commands into Koral's own command buffer, on the frame graph's thread — so it uses only what it holds.
@@ -449,24 +403,6 @@ class $NAME : PassScript() {
 }
 )kt";
 
-        constexpr const char* CSharpPassScript = R"cs(// $NAME: a pass, written as Koral is. A ScriptPass node runs it: its [NodeInput] fields are the node's inputs —
-// resources wired to it, or values given there — and its [NodeOutput] fields what it gives, for what comes after to use.
-// Initialize makes its pipelines and resources with Koral's builders, as the node is built; Record records the frame's
-// commands into Koral's own command buffer, on the frame graph's thread — so it uses only what it holds.
-public sealed class $NAME : PassScript
-{
-    [NodeInput] public int Size = 256;              // a value: given on the node, or wired
-    [NodeOutput] public Image? Picture;             // what it makes, and gives
-
-    protected override void Initialize()
-    {
-        Picture = new Image.Builder().SetFormat(Image.Format.eRGBA8_UNORM).SetExtent(new UVec2((uint)Size, (uint)Size))
-            .SetUsage(Image.Usage.eTransferDst | Image.Usage.eTransferSrc | Image.Usage.eSampled).Build();
-    }
-
-    protected override void Record(CommandBuffer commands) => commands.ClearColorImage(Picture!, new Vec4(0.1f, 0.3f, 0.6f, 1));
-}
-)cs";
     
         /** The input of a shader's slot: `vertex.module`; a ComputePass's own, `module`. */
         inline std::string SlotInput(const std::string& slot, const char* part) { return slot.empty() ? std::string(part) : std::format("{}.{}", slot, part); }

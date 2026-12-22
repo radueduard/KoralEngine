@@ -32,8 +32,8 @@ namespace khost
             Stop();
             _document = document;
             Begin();
-        } else if (_document && !_running && _language == 0 && !_project.empty() && ++_sinceLooked >= 30) {
-            // A project with no scripts yet: looked at again now and then, for the first, which says their language.
+        } else if (_document && !_running && !_hasScripts && !_project.empty() && ++_sinceLooked >= 30) {
+            // A project with no scripts yet: looked at again now and then, for the first.
             _sinceLooked = 0;
             Begin();
         }
@@ -43,7 +43,7 @@ namespace khost
     void Scripts::Begin()
     {
         _project.clear();
-        _language = 0;
+        _hasScripts = false;
         _whyNot.clear();
         if (!_document) return;
         const auto directory = _document->ProjectDirectory();
@@ -52,17 +52,16 @@ namespace khost
         std::string error;
         if (!keditor::Project::Open(directory, project, error)) return;
         _project = project.directory;
-        _language = project.Language();
-        if (_language == 0) return;     // no scripts, and no language said for them yet
-        Runtime* runtime = _language == 'k' ? Jvm(error) : Dotnet(error);
-        const char* language = _language == 'k' ? "Kotlin" : "C#";
+        _hasScripts = project.HasScripts();
+        if (!_hasScripts) return;
+        Runtime* runtime = Jvm(error);
         if (!runtime) {
-            _whyNot = std::format("its scripts are in {}, and {}", language, error);
+            _whyNot = std::move(error);
             std::fprintf(stderr, "[scripts] %s: %s\n", project.name.c_str(), _whyNot.c_str());
             return;
         }
         if (!runtime->Attach(_document, _project, error)) {
-            _whyNot = std::format("its {} scripts could not be run: {}", language, error);
+            _whyNot = std::format("its scripts could not be run: {}", error);
             std::fprintf(stderr, "[scripts] %s: %s\n", project.name.c_str(), _whyNot.c_str());
             return;
         }
@@ -74,7 +73,7 @@ namespace khost
         if (directory.empty()) return;
         keditor::Project project;
         std::string error;
-        if (!keditor::Project::Open(directory, project, error) || project.Language() != 'k') return;
+        if (!keditor::Project::Open(directory, project, error) || !project.HasScripts()) return;
         if (Runtime* jvm = Jvm(error)) jvm->WarmUp();
     }
 
@@ -89,7 +88,7 @@ namespace khost
         _running = nullptr;
         _document = nullptr;
         _project.clear();
-        _language = 0;
+        _hasScripts = false;
     }
 
     bool Scripts::Runs(const std::filesystem::path& project, std::string& why) const

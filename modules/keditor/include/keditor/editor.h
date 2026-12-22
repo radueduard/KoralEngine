@@ -110,14 +110,13 @@ namespace keditor
         [[nodiscard]] const std::string& SceneHolder() const { return _lock.Holder(); }
 
         /**
-         * @brief Makes a project in @p directory and saves the scene being worked on as its first. Its scripts are
-         *        in @p language — 'c' for C#, 'k' for Kotlin — from the start: 0 leaves it to its first script.
+         * @brief Makes a project in @p directory and saves the scene being worked on as its first: a @p module, to be
+         *        imported, when it says so, and importing @p modules.
          */
-        bool NewProject(const std::filesystem::path& directory, char language = 0, bool module = false, const std::vector<std::filesystem::path>& modules = {});
+        bool NewProject(const std::filesystem::path& directory, bool module = false, const std::vector<std::filesystem::path>& modules = {});
         /**
          * @brief Makes the project import the module in @p folder: its scripts, shaders, functions, objects, prefabs and
-         *        assets are the project's from then on. Refused for a project rather than a module, or one whose scripts
-         *        are in another language.
+         *        assets are the project's from then on. Refused for a project rather than a module.
          */
         bool ImportModule(const std::filesystem::path& folder);
         /** @brief Makes the project no longer import the module it names @p reference (one of Project::modules). */
@@ -151,7 +150,7 @@ namespace keditor
          */
         [[nodiscard]] std::vector<std::string> ScriptsNotRunning();
         /**
-         * @brief What the project's scripts declare, in its language, read from their sources together: every component
+         * @brief What the project's scripts declare, read from their sources together: every component
          *        of them — scripts, Data, kinds, material kinds, ResourceScripts — each with the file it is in. Read again
          *        only when a file is added, removed or written.
          */
@@ -166,7 +165,7 @@ namespace keditor
          */
         [[nodiscard]] std::vector<Problem> Problems();
         /**
-         * @brief The project whose scripts the program this editor runs in runs itself: a program in C# or Kotlin
+         * @brief The project whose scripts the program this editor runs in runs itself: a program in Kotlin
          *        that opened the engine's library's Editor scene with them (its `scripts` argument). Not needed in
          *        `koral-editor`, whose scripts are run by its ScriptRuntime.
          */
@@ -456,10 +455,8 @@ namespace keditor
          *        on this device; empty when it can. "This GPU has no mesh shaders."
          */
         [[nodiscard]] static std::string ShaderMissing(std::string_view kind, std::string_view option = {});
-        /** @brief The languages a script is written in, the same way. */
+        /** @brief The kinds of script New script makes, and what each is, the same way. */
         [[nodiscard]] static const std::vector<std::pair<std::string, std::string>>& ScriptKinds();
-        /** @brief The languages a script can be made in here: the project's, once it has one; either, until then. */
-        [[nodiscard]] std::vector<std::pair<std::string, std::string>> ScriptKindsHere() const;
         /**
          * @brief Makes a shader of @p kind, one of ShaderKinds, with what @p choice says, called @p name:
          *        `shaders/<name>.slang`, a module a pipeline node then names — each entry point called as a pipeline looks
@@ -468,9 +465,9 @@ namespace keditor
          */
         bool NewShader(const std::string& name, const std::string& kind, const ShaderChoice& choice = {});
         /**
-         * @brief Makes a script called @p name of @p kind, one of ScriptKinds — its language, and what it is: "C#" or "Kotlin"
-         *        for a script of entities, "C# ResourceScript" or "Kotlin ResourceScript" for one that makes resources and fills
-         *        them as they are made — as `scripts/<name>.cs`, or `.kt`.
+         * @brief Makes a script called @p name of @p kind, one of ScriptKinds — "Script" for one of entities,
+         *        "ResourceScript" for one that makes resources and fills them as they are made, "PassScript" for one that is a
+         *        pass — as `scripts/<name>.kt`.
          */
         bool NewScript(const std::string& name, const std::string& kind);
 
@@ -1081,7 +1078,7 @@ namespace keditor
         /** @brief Asks for the New shader dialog: its kinds, and what each can have. */
         void AskForNewShader() { _wantsShader = true; ++_changes; }
         [[nodiscard]] bool TakeAskForNewShader() { return std::exchange(_wantsShader, false); }
-        /** @brief Opens the form for a new project, or module: its name, its scripts' language, what it is, where, and what it imports. */
+        /** @brief Opens the form for a new project, or module: its name, what it is, where, and what it imports. */
         void AskForNewProject() { _wantsProject = true; ++_changes; }
         [[nodiscard]] bool TakeAskForNewProject() { return std::exchange(_wantsProject, false); }
         /** @brief Asks for the page the graph shows to be put in order: its nodes left to right, by what is wired to what. */

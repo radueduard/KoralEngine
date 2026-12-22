@@ -2,7 +2,7 @@
 // keditor: a project on disk. A folder with `project.json`, its scenes under `scenes/` and its shaders under
 // `shaders/`. A project is a set of scenes, scripts, shaders, functions, objects, prefabs and assets; a module is the
 // same, minus the scenes — what it has is for the projects that import it, and its one scene, `test`, is only for
-// trying it out. A project, or a module, imports modules whose scripts are in its language: what they have is its too.
+// trying it out. A project, or a module, imports modules: what they have is its too.
 //
 
 #pragma once
@@ -19,11 +19,6 @@ namespace keditor
         std::string name;
         std::vector<std::string> scenes;    ///< By name: `scenes/<name>.scene.json`.
         std::string start;                  ///< The scene a run opens.
-        /**
-         * The language its scripts are in, all of them: "kotlin" or "csharp" — said by its first script, and kept in
-         * `project.json`. Empty until then: one with scripts from before is taken to be in theirs (Language).
-         */
-        std::string scripts;
         /**
          * What the scene's pictures are offered as when they are compressed, by kind (kgraph::TextureKindName → kgraph::
          * TextureFormatName): `"normal": "BC5"`. A kind not here is offered kgraph::DefaultTextureFormat. In `project.json`.
@@ -57,11 +52,10 @@ namespace keditor
 
         /**
          * @brief Makes a project in @p directory, which is made too: one empty scene, "main" — "test", for a module —
-         *        and a `shaders` folder. Its scripts are in @p language from the start (Language): 0 leaves that to its
-         *        first script. It imports @p modules (their folders: kept from this one's where they can be).
+         *        and a `shaders` folder. It imports @p modules (their folders: kept from this one's where they can be).
          */
-        static bool Create(const std::filesystem::path& directory, std::string name, Project& out, std::string& error, char language = 0,
-                           bool module = false, const std::vector<std::filesystem::path>& modules = {});
+        static bool Create(const std::filesystem::path& directory, std::string name, Project& out, std::string& error, bool module = false,
+                           const std::vector<std::filesystem::path>& modules = {});
         /** @brief Opens the project in @p directory, or the one a `project.json` given directly is of. */
         static bool Open(const std::filesystem::path& directory, Project& out, std::string& error);
         /** @brief Writes `project.json`. */
@@ -69,24 +63,22 @@ namespace keditor
 
         [[nodiscard]] std::filesystem::path ScenePath(std::string_view scene) const;
         /**
-         * @brief Which language its scripts are in: 'k' for Kotlin, 'c' for C#, 0 for none yet. What `scripts` says,
-         *        or — unsaid — what the files in its `scripts` folder are (Kotlin, when there are both).
+         * @brief Whether there is a script to run, in its folder or a module's it imports: a Kotlin file that declares more
+         *        than Data. One without is opened with no JVM started.
          */
-        [[nodiscard]] char Language() const;
-        /** @brief Scripts in its folder that are not in its language: what is wrong, and why they do not run. Empty when none are. */
-        [[nodiscard]] std::vector<std::filesystem::path> ScriptsInAnotherLanguage() const;
-        /** @brief "kotlin" or "csharp", from 'k' or 'c'; empty for anything else. */
-        [[nodiscard]] static std::string LanguageName(char language);
+        [[nodiscard]] bool HasScripts() const;
+        /** @brief The C# scripts in its folder, from when the engine ran them: nothing does now. */
+        [[nodiscard]] std::vector<std::filesystem::path> CSharpScripts() const;
         [[nodiscard]] std::filesystem::path ShaderDirectory() const { return directory / "shaders"; }
         /** @brief Makes its shaders the ones found first, then its modules': before a scene of it is loaded. */
         void Use() const;
 
         /**
          * @brief The modules it imports, and those they import, each once: the nearest first, in the order each says them.
-         *        One that is not there, is no module, or has its scripts in another language than this one is left out
-         *        and said in @p problems — as is one that imports, round about, what imports it. Said too, and kept: one
-         *        made for another version of the shader library, and a shader or a function two of them have by one name
-         *        (the nearest's is found first).
+         *        One that is not there, or is no module, is left out and said in @p problems — as is one that imports, round
+         *        about, what imports it. Said too, and kept: one with scripts in C#, which nothing runs, one made for another
+         *        version of the shader library, and a shader or a function two of them have by one name (the nearest's is
+         *        found first).
          */
         [[nodiscard]] std::vector<Project> Imported(std::vector<std::string>* problems = nullptr) const;
         /** @brief The folders of Imported: where what the modules have is. */

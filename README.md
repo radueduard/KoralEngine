@@ -1,6 +1,6 @@
 # Koral Engine
 
-A graphics-programming engine on the Koral framework: an ECS, Kotlin/C# scripts, and render passes described in a node editor.
+A graphics-programming engine on the Koral framework: an ECS, Kotlin scripts, and render passes described in a node editor.
 
 See [docs/design.md](docs/design.md) and the plan, [docs/plan.md](docs/plan.md).
 
@@ -8,7 +8,7 @@ See [docs/design.md](docs/design.md) and the plan, [docs/plan.md](docs/plan.md).
 - `modules/kgraph`: the pass graph, as data and running. Needs the Koral SDK. See [docs/kgraph.md](docs/kgraph.md).
 - `packages/koral/shaders`: the shader library — the base modules every shader imports, and the engine's passes. See [docs/shaders.md](docs/shaders.md).
 - `modules/keditor`, `koral-editor`, `koral-play`: the editor, and a project run by itself. See [docs/editor.md](docs/editor.md).
-- `modules/kscript`, `modules/kengine`, `bindings/csharp`, `bindings/kotlin`: scripts in C# and Kotlin, over the engine's C interface. See [docs/scripts.md](docs/scripts.md).
+- `modules/kscript`, `modules/kengine`, `bindings/kotlin`: scripts in Kotlin, over the engine's C interface. See [docs/scripts.md](docs/scripts.md).
 
 ## Building
 
@@ -29,9 +29,8 @@ with `-DKORAL_ENGINE_FORWARD_PLUS_TESTS=ON`.
 The presets build into `cmake-build-debug` and `cmake-build-release`. `-DCMAKE_PREFIX_PATH=<sdk>` still
 works, and wins over what would be found.
 
-`koral-editor` and `koral-play` run a project's C# or Kotlin scripts themselves: the build puts the engine's C#
-layer in `dotnet/` and its Kotlin layer, with Kotlin's compiler, in `kotlin/` beside them. C# needs the .NET 10
-runtime on the machine; Kotlin needs Java 25 or later (`JAVA_HOME`, or the JDK the engine was built with).
+`koral-editor` and `koral-play` run a project's scripts themselves: the build puts the engine's Kotlin layer, with
+Kotlin's compiler, in `kotlin/` beside them. Scripts need Java 25 or later on the machine (`JAVA_HOME`, or the JDK the engine was built with).
 
-Configured with `-DKORAL_ENGINE_SHIP_RUNTIMES=ON`, the build puts a .NET 10 runtime in `dotnet/` and a JRE in `jre/` beside
-the programs too (about 170 MB), so that they run a project's scripts on a machine that has neither installed.
+Configured with `-DKORAL_ENGINE_SHIP_RUNTIMES=ON`, the build puts a JRE in `jre/` beside the programs too
+(about 95 MB), so that they run a project's scripts on a machine that has no Java installed.

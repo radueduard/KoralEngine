@@ -180,8 +180,8 @@ namespace keditor
             if (std::filesystem::is_regular_file(from, ignored)) { files.push_back(from); return; }
             for (auto it = std::filesystem::recursive_directory_iterator(from, ignored); it != std::filesystem::recursive_directory_iterator(); it.increment(ignored)) {
                 const std::string text = it->path().generic_string();
-                if (text.contains("/bin/") || text.contains("/obj/") || text.contains("/build/")) continue;
-                if (it->path().extension() == ".cs" || it->path().extension() == ".kt") files.push_back(it->path());
+                if (text.contains("/build/")) continue;
+                if (it->path().extension() == ".kt") files.push_back(it->path());
             }
         };
         sources(folder);

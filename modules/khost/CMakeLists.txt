@@ -1,6 +1,6 @@
-# khost: a project's scripts run inside the program — .NET or a JVM started in its own process, as the project's
-# scripts are in C# or in Kotlin. What koral-editor and koral-play are linked with; the engine's library is not.
-add_library(khost STATIC src/scripts.cpp src/dotnet.cpp src/jvm.cpp src/platform.cpp)
+# khost: a project's scripts run inside the program — a JVM started in its own process. What koral-editor and
+# koral-play are linked with; the engine's library is not.
+add_library(khost STATIC src/scripts.cpp src/jvm.cpp src/platform.cpp)
 add_library(KoralEngine::khost ALIAS khost)
 target_include_directories(khost PUBLIC include)
 target_link_libraries(khost PUBLIC keditor kscript)

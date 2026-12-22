@@ -258,18 +258,14 @@ namespace keditor
         write(".vscode/settings.json", std::string(R"json({
   "files.associations": { "*.slang": "slang" },
   "slang.additionalSearchPaths": ["${workspaceFolder}/shaders", ")json") + (kscript::PackageDirectory() / "shaders").generic_string() + R"json("],
-  "files.exclude": { "**/bin": true, "**/obj": true, "**/build": true, "**/.gradle": true, "**/.kotlin": true },
-  "dotnet.defaultSolution": "disable",
+  "files.exclude": { "**/build": true, "**/.gradle": true, "**/.kotlin": true },
   "java.import.gradle.enabled": true
 }
 )json", false);
         write(".vscode/extensions.json", R"json({
-  "recommendations": ["shader-slang.slang-language-extension", "ms-dotnettools.csharp", "fwcd.kotlin"]
+  "recommendations": ["shader-slang.slang-language-extension", "fwcd.kotlin"]
 }
 )json", false);
-        // The C# scripts as a project of their own: nothing builds it — a project's scripts are compiled when it runs
-        // — but it is what tells an editor which names there are. It names this machine's assemblies, so it is written
-        // again each time, and is not the project's to commit.
         // What the project imports: its modules' scripts are named in the project's, as the engine compiles them with it.
         Project opened;
         std::vector<std::filesystem::path> modules;
@@ -281,40 +277,12 @@ namespace keditor
             const std::filesystem::path here = kscript::ProgramDirectory() / folder;
             return std::filesystem::exists(here / marker, ignored) ? here : built;
         };
-        const std::filesystem::path assemblies = shipped("dotnet", "Koral.Engine.dll", KEDITOR_DOTNET);
-        if (std::filesystem::exists(assemblies / "Koral.Engine.dll", ignored)) {
-            std::string references;
-            for (const char* assembly : { "Koral.Engine", "Koral", "Koral.UI", "Koral.Net" })
-                if (std::filesystem::exists(assemblies / (std::string(assembly) + ".dll"), ignored))
-                    references += std::format("    <Reference Include=\"{}\"><HintPath>{}</HintPath><Private>false</Private></Reference>\n", assembly,
-                                              (assemblies / (std::string(assembly) + ".dll")).generic_string());
-            std::string imported;
-            for (const auto& module : modules)
-                imported += std::format("    <Compile Include=\"{}/scripts/**/*.cs\" Link=\"modules/{}/%(RecursiveDir)%(Filename)%(Extension)\" />\n",
-                                        generic(module), module.filename().string());
-            write(std::filesystem::path(name + ".Scripts.csproj"), std::format(R"xml(<!-- Written by the Koral Engine editor, for an editor of code to know the engine's names by. Nothing builds it. -->
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <OutputType>Library</OutputType>
-  </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="scripts/**/*.cs" />
-{}    <Compile Include="{}/scripts/*.cs" Link="koral/%(Filename)%(Extension)" />
-{}  </ItemGroup>
-</Project>
-)xml", imported, (kscript::PackageDirectory()).generic_string(), references), true);
-        }
-
-        // The Kotlin scripts as a Gradle build that is never run to build anything — the editor and the player compile
+        // The scripts as a Gradle build that is never run to build anything — the editor and the player compile
         // the scripts themselves, as they run — but that an editor of code imports to know which names there are: the
         // project's scripts, its modules', the engine's own, and the engine's libraries. It names this machine's files,
         // so it is written again each time, and is not the project's to commit.
         const std::filesystem::path kotlin = shipped("kotlin", "lib/koral-engine.jar", KEDITOR_KOTLIN);
-        if (opened.Language() == 'k' && std::filesystem::exists(kotlin / "lib" / "koral-engine.jar", ignored)) {
+        if (std::filesystem::exists(kotlin / "lib" / "koral-engine.jar", ignored)) {
             std::string sources = "            \"scripts\",\n";
             for (const auto& module : modules) sources += std::format("            \"{}/scripts\",\n", generic(module));
             sources += std::format("            \"{}/scripts\",\n", generic(kscript::PackageDirectory()));

@@ -40,23 +40,17 @@ namespace keditor
         ++_changes;
     }
 
-    bool Session::NewProject(const std::filesystem::path& directory, const char language, const bool module, const std::vector<std::filesystem::path>& modules)
+    bool Session::NewProject(const std::filesystem::path& directory, const bool module, const std::vector<std::filesystem::path>& modules)
     {
         if (_prefab) ClosePrefab(true);
         std::string error;
         Project project;
-        // What it imports is in its language: one in another would run nowhere.
         for (const auto& folder : modules) {
             Project imported;
             if (!Project::Open(folder, imported, error)) { Say(error, true); return false; }
             if (!imported.module) { Say(std::format("{} is a project, not a module: only a module is imported.", imported.name), true); return false; }
-            if (const char theirs = imported.Language(); theirs != 0 && language != 0 && theirs != language) {
-                Say(std::format("{}'s scripts are in {}, and these are to be in {}: what is imported is in the same language.", imported.name,
-                                theirs == 'k' ? "Kotlin" : "C#", language == 'k' ? "Kotlin" : "C#"), true);
-                return false;
-            }
         }
-        if (!Project::Create(directory, directory.filename().string(), project, error, language, module, modules)) { Say(error, true); return false; }
+        if (!Project::Create(directory, directory.filename().string(), project, error, module, modules)) { Say(error, true); return false; }
         // A new project has nothing in it: not the scene of the project that was open when it was made. Only a scene
         // that was in no project yet — made here, and not saved anywhere — goes into it: this is where it is saved.
         const bool another = _hasProject;
@@ -89,11 +83,6 @@ namespace keditor
         if (!Project::Open(folder, module, error)) { Say(error, true); return false; }
         if (!module.module) { Say(std::format("{} is a project, not a module: only a module is imported.", module.name), true); return false; }
         if (std::filesystem::equivalent(module.directory, _project.directory)) { Say("A module does not import itself.", true); return false; }
-        if (const char theirs = module.Language(), ours = _project.Language(); theirs != 0 && ours != 0 && theirs != ours) {
-            Say(std::format("{}'s scripts are in {}, and {}'s are in {}: what is imported is in the same language.", module.name,
-                            theirs == 'k' ? "Kotlin" : "C#", _project.name, ours == 'k' ? "Kotlin" : "C#"), true);
-            return false;
-        }
         const std::string reference = _project.Reference(module.directory);
         if (std::ranges::contains(_project.modules, reference)) { Say(std::format("{} imports {} already.", _project.name, module.name)); return true; }
         _project.modules.push_back(reference);
@@ -231,15 +220,13 @@ namespace keditor
     const std::vector<kscript::ScriptType>& Session::ProjectScriptTypes()
     {
         if (!_hasProject) { _scriptFiles.clear(); _scriptTypes.clear(); _scriptConditions.clear(); return _scriptTypes; }
-        // Those of the project's language: one in another runs nowhere, which is a problem of its own.
-        const char* ending = ScriptLanguage(_project) == 'k' ? ".kt" : ".cs";
         std::error_code ignored;
         std::vector<std::pair<std::filesystem::path, std::filesystem::file_time_type>> files;
         std::vector<std::filesystem::path> folders { _project.directory / "scripts" };     // its own, and its modules': a class may derive from one of theirs
         for (const auto& module : Doc().Modules()) folders.push_back(module / "scripts");
         for (const auto& folder : folders)
         for (const auto& entry : std::filesystem::directory_iterator(folder, ignored))
-            if (entry.path().extension() == ending) files.emplace_back(entry.path(), std::filesystem::last_write_time(entry.path(), ignored));
+            if (entry.path().extension() == ".kt") files.emplace_back(entry.path(), std::filesystem::last_write_time(entry.path(), ignored));
         std::ranges::sort(files);
         if (files != _scriptFiles) {
             _scriptFiles = std::move(files);
@@ -282,10 +269,9 @@ namespace keditor
                 problems.push_back({ report->skipped > 0 ? std::format("{}: {} passed by. {}", node.id, report->skipped, report->why)
                                                          : std::format("{}: {}", node.id, report->why), node.id });
         if (_hasProject) {
-            // Scripts in a language that is not the project's: nothing runs them.
-            for (const auto& file : _project.ScriptsInAnotherLanguage())
-                problems.push_back({ std::format("scripts/{}: the project's scripts are in {}, and this one is not. Nothing runs it.", file.filename().string(),
-                                                 _project.Language() == 'k' ? "Kotlin" : "C#") });
+            // Scripts from when the engine ran C#: nothing runs them.
+            for (const auto& file : _project.CSharpScripts())
+                problems.push_back({ std::format("scripts/{} is in C#, which the engine no longer runs: its scripts are Kotlin. Nothing runs it.", file.filename().string()) });
             // Scripts that are in the project and that nothing is running: why, as this program has it.
             if (const auto idle = ScriptsNotRunning(); !idle.empty()) {
                 std::string names;
@@ -1691,26 +1677,12 @@ namespace keditor
         return {};
     }
 
-    std::vector<std::pair<std::string, std::string>> Session::ScriptKindsHere() const
-    {
-        const char language = _hasProject ? ScriptLanguage(_project) : 0;
-        std::vector<std::pair<std::string, std::string>> kinds;
-        for (const auto& kind : ScriptKinds()) {
-            if (language == 0) kinds.emplace_back(kind.first, kind.second + " The project's scripts are all in the language its first is in.");
-            else if (kind.first.starts_with("Kotlin") == (language == 'k')) kinds.push_back(kind);
-        }
-        return kinds;
-    }
-
     const std::vector<std::pair<std::string, std::string>>& Session::ScriptKinds()
     {
         static const std::vector<std::pair<std::string, std::string>> kinds {
-            { "C#", "Compiled when the project opens, and again whenever it is saved: it runs in the editor, and in the game." },
-            { "Kotlin", "Compiled when the project opens, and again whenever it is saved: it runs in the editor, and in the game." },
-            { "C# ResourceScript", "Makes images, buffers, views and samplers, and fills them on the CPU as they are made: a Script node of it gives each." },
-            { "Kotlin ResourceScript", "Makes images, buffers, views and samplers, and fills them on the CPU as they are made: a Script node of it gives each." },
-            { "C# PassScript", "A pass written as Koral is: Initialize makes its pipelines and resources with builders, Record records into a CommandBuffer; [NodeInput] and [NodeOutput] are its ScriptPass node's ports." },
-            { "Kotlin PassScript", "A pass written as Koral is: initialize makes its pipelines and resources with builders, record records into a CommandBuffer; @NodeInput and @NodeOutput are its ScriptPass node's ports." },
+            { "Script", "Compiled when the project opens, and again whenever it is saved: it runs in the editor, and in the game." },
+            { "ResourceScript", "Makes images, buffers, views and samplers, and fills them on the CPU as they are made: a Script node of it gives each." },
+            { "PassScript", "A pass written as Koral is: initialize makes its pipelines and resources with builders, record records into a CommandBuffer; @NodeInput and @NodeOutput are its ScriptPass node's ports." },
         };
         return kinds;
     }
@@ -1741,17 +1713,7 @@ namespace keditor
     {
         if (!_hasProject) { Say("A script goes in a project's scripts folder: File, New project.", true); return false; }
         if (!IsIdentifier(name)) { Say(std::format("'{}' is not a name a script's class can have: letters, digits and underscores, not starting with a digit.", name), true); return false; }
-        // Its language, and what it is: a script of entities, or one that makes resources ("Kotlin ResourceScript").
-        const std::string language = kind.substr(0, kind.find(' '));
-        const std::string what = kind.find(' ') == std::string::npos ? std::string("Script") : kind.substr(kind.find(' ') + 1);
-        if (what != "Script" && what != "ResourceScript" && what != "PassScript") { Say(std::format("'{}' is no kind of script.", what), true); return false; }
-        const bool kotlin = language == "Kotlin";
-        if (!kotlin && language != "C#") { Say(std::format("'{}' is not a language scripts are written in.", language), true); return false; }
-        // A project's scripts are all in one language: the first one's, kept in project.json.
-        if (const char said = ScriptLanguage(_project); said != 0 && said != (kotlin ? 'k' : 'c')) {
-            Say(std::format("This project's scripts are in {}: a project has its scripts in one language.", said == 'k' ? "Kotlin" : "C#"), true);
-            return false;
-        }
+        if (!std::ranges::contains(ScriptKinds(), kind, &std::pair<std::string, std::string>::first)) { Say(std::format("'{}' is no kind of script.", kind), true); return false; }
         if (Doc().World().Find(name) != kecs::NoComponent) { Say(std::format("There is a component called {} already: a script is one, by its class's name.", name), true); return false; }
         if (std::ranges::contains(Doc().ResourceScripts(), name, &kgraph::ResourceScript::name) || std::ranges::contains(Doc().PassScripts(), name, &kgraph::PassScript::name)) {
             Say(std::format("There is a script called {} already.", name), true);
@@ -1759,27 +1721,20 @@ namespace keditor
         }
         const auto directory = _project.directory / "scripts";
         std::error_code ignored;
-        for (const char* ending : { ".cs", ".kt" })
-            if (std::filesystem::exists(directory / (name + ending), ignored)) { Say(std::format("There is a script called {} already.", name), true); return false; }
+        const auto path = directory / (name + ".kt");
+        if (std::filesystem::exists(path, ignored)) { Say(std::format("There is a script called {} already.", name), true); return false; }
         std::filesystem::create_directories(directory, ignored);
-        if (_project.scripts.empty()) {
-            _project.scripts = Project::LanguageName(kotlin ? 'k' : 'c');
-            std::string error;
-            if (!_project.Save(error)) { Say(error, true); return false; }
-        }
-        const auto path = directory / (name + (kotlin ? ".kt" : ".cs"));
-        const char* source = what == "ResourceScript" ? (kotlin ? KotlinResourceScript : CSharpResourceScript)
-                           : what == "PassScript" ? (kotlin ? KotlinPassScript : CSharpPassScript) : (kotlin ? KotlinScript : CSharpScript);
+        const char* source = kind == "ResourceScript" ? ResourceScriptSource : kind == "PassScript" ? PassScriptSource : EntityScriptSource;
         { std::ofstream out(path, std::ios::binary); out << Named(source, name); if (!out) { Say(std::format("{} could not be written.", path.string()), true); return false; } }
         WriteEditorSetup(_project.directory, _project.name);
         // Its component is what its source declares, from now: to give entities, and as a node of the graph.
         Doc().DeclareScripts(path);
-        if (what == "PassScript")
-            Say(std::format("Made scripts/{}.{}: a ScriptPass node of it — '{}', among the nodes to add — runs it; wire what it uses.", name, kotlin ? "kt" : "cs", name));
-        else if (what != "Script")
-            Say(std::format("Made scripts/{}.{}: a Script node of it — '{}', among the nodes to add — gives what it makes.", name, kotlin ? "kt" : "cs", name));
+        if (kind == "PassScript")
+            Say(std::format("Made scripts/{}.kt: a ScriptPass node of it — '{}', among the nodes to add — runs it; wire what it uses.", name, name));
+        else if (kind == "ResourceScript")
+            Say(std::format("Made scripts/{}.kt: a Script node of it — '{}', among the nodes to add — gives what it makes.", name, name));
         else
-            Say(std::format("Made scripts/{}.{}, a component: it is compiled now, and runs once it is.", name, kotlin ? "kt" : "cs"));
+            Say(std::format("Made scripts/{}.kt, a component: it is compiled now, and runs once it is.", name));
         return true;
     }
 

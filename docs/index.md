@@ -2,7 +2,7 @@
 
 A graphics-programming engine on the [Koral](https://radueduard.github.io/Koral/) framework. A scene is a world of
 entities — an ECS — and a **pass graph**: the GPU work that draws and simulates it, drawn as nodes in an editor and
-run as the frame graph Koral schedules. Entities are given behaviour by **scripts** in C# or Kotlin, compiled and
+run as the frame graph Koral schedules. Entities are given behaviour by **scripts** in Kotlin, compiled and
 reloaded while the editor runs.
 
 <div class="grid cards" markdown>
@@ -41,7 +41,7 @@ reloaded while the editor runs.
 | **koral-play** | Runs a project by itself, with its scripts — in a window, or with none for a server's scene. |
 | **kgraph** | The pass graph: nodes kept as data, and the runtime that turns them into GPU objects and passes. See [The pass graph](kgraph.md). |
 | **kecs** | The ECS, a library by itself: no GPU, no framework. See [The ECS](kecs.md). |
-| **Scripts** | C# and Kotlin over the engine's C interface: components, materials, resource and pass scripts, conditions. See [Scripts](scripts.md). |
+| **Scripts** | Kotlin over the engine's C interface: components, materials, resource and pass scripts, conditions. See [Scripts](scripts.md). |
 | **The shader library** | Slang modules every shader imports, and the engine's own passes. See [The shader library](shaders.md). |
 
 ## Where it comes from

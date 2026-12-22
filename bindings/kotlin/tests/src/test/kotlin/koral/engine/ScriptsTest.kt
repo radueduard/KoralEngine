@@ -14,6 +14,8 @@ import kotlin.test.assertTrue
 import koral.App
 import koral.API
 import koral.AppSettings
+import koral.Key
+import koral.Mat4
 import koral.OffscreenSettings
 import koral.Resource
 import koral.Vec3
@@ -31,6 +33,9 @@ class ScriptsTest {
             .forEach { it.copyToRecursively(classes, followLinks = false, overwrite = true) }
     }
 
+    /** What loaded the code [host] runs now. */
+    private fun loaderOf(host: ScriptHost): Any = ScriptHost::class.java.getDeclaredField("loader").run { isAccessible = true; get(host)!! }
+
     @Test
     fun scriptsRunAreEditedAndLoadedAgain() {
         App(AppSettings(api = if (System.getenv("KORAL_TEST_API") == "dx12") API.eDirectX12 else API.eVulkan, platform = WindowPlatform.eNone)).use { app ->
@@ -41,12 +46,67 @@ class ScriptsTest {
             fun frames(count: Int) = repeat(count) { app.frame() }
             fun number(entity: Entity, component: String, field: String) = world.fieldJson(entity, component, field).toFloat()
 
+            // ---- what a script that is steered reads: the keys of the scene's window ----------------------------
+            scene.input.feedKey(Key.eW, true)
+            frames(1)
+            assertTrue(world.input.isKeyPressed(Key.eW) || world.input.isKeyHeld(Key.eW), "a script reads the keys its scene is given")
+            scene.input.feedKey(Key.eW, false)
+            frames(1)
+
             // ---- a script is a component, and its methods are called on each entity that has it ----------------
             install("a")
             val host = ScriptHost(world, classes)
             assertTrue(host.load(), "the scripts load: ${host.errors}")
-            assertEquals(setOf("Checker", "Feeder", "Glow", "Pyramid", "Restarter", "Sign", "Spin", "Watcher"), host.scripts)
+            assertEquals(setOf("Checker", "Feeder", "Glow", "Pyramid", "Restarter", "Roller", "Sign", "Spin", "Watcher"), host.scripts, "each is a script, and the engine's package's data none")
             assertTrue(world.hasComponentType("Spin"), "a script is a component type, by its class name")
+
+            // The engine's package's data starts as its source says, the engine having read it: its own and its kinds'.
+            run {
+                val lamp = world.create("Lamp")
+                assertTrue(world.add(lamp, "PointLight"), "a point light is a component")
+                assertEquals("5", world.fieldJson(lamp, "PointLight", "range"), "it starts as its source says")
+                assertEquals("1", world.fieldJson(lamp, "PointLight", "intensity"), "with what its kind, Light, says")
+                assertFalse(world.add(lamp, "Light"), "a kind is had by no entity itself")
+                assertTrue(lamp in world.with("Light") && lamp in world.with("LocalLight"), "and is found by each of its kinds")
+                world.destroy(lamp)
+            }
+
+            // The script the editor makes, on an entity: initialized, turning it, and tagged with the pieces it takes.
+            run {
+                val barrel = world.create("Barrel")
+                assertTrue(world.add(barrel, "Roller"))
+                frames(3)
+                assertEquals(45f, number(barrel, "Roller", "speed"), "initialized")
+                assertTrue(world.rotationOf(barrel).y > 0f, "and turns its entity")
+                assertTrue(world.has(barrel, "PerFrame"), "an entity running a script that takes PerFrame has its tag")
+                assertFalse(world.has(barrel, "FixedStep"), "and not one of a piece it does not take")
+                world.destroy(barrel)
+            }
+
+            // Every entity has a name, a place in a hierarchy and a transform: the world's own, and no components.
+            run {
+                val car = world.create("Car")
+                val tyre = world.create("Tyre")
+                assertTrue(world.setParent(tyre, car), "an entity goes under another")
+                assertEquals(car, world.parentOf(tyre), "and knows what it is under")
+                assertEquals(listOf(tyre), world.childrenOf(car), "which knows what is under it")
+                assertTrue(car in world.roots && tyre !in world.roots, "the top of the hierarchy is what is under nothing")
+                assertEquals(tyre, world.find("Tyre"), "found by name")
+                assertTrue(world.setPosition(car, Vec3(10f, 0f, 0f)) && world.setPosition(tyre, Vec3(1f, 2f, 0f)), "placed")
+                world.setRotation(tyre, Vec3(0f, 30f, 0f))
+                assertEquals(Vec3(1f, 2f, 0f), world.positionOf(tyre), "its own place")
+                assertEquals(Vec3(0f, 30f, 0f), world.rotationOf(tyre), "its own turn, in degrees")
+                assertEquals(Vec3(1f, 1f, 1f), world.scaleOf(tyre), "a scale of one, to begin with")
+                assertEquals(11f, world.worldMatrix(tyre)[3].x, 1e-4f, "in the world, it is where its parent is and then where it is")
+                assertEquals(1f, world.localMatrix(tyre)[3].x, 1e-4f, "its own matrix is its own")
+                assertTrue(world.setParent(tyre, Entity.Null), "taken out from under it")
+                assertEquals(11f, world.positionOf(tyre).x, 1e-4f, "it stays where it was in the world")
+                assertTrue(world.setWorldMatrix(tyre, Mat4.Identity), "placed in the world")
+                assertEquals(0f, world.positionOf(tyre).x, 1e-4f, "which is its own place, under nothing")
+                assertTrue("\"name\": \"Car\"" in world.toJson(), "and the scene's file has it")
+                world.destroy(tyre)
+                world.destroy(car)
+            }
 
             // What initialize reads, changed from outside: the script starts over, a new object, once. Nothing else does that.
             run {
@@ -174,9 +234,11 @@ class ScriptsTest {
                 assertTrue(made.startsWith("\$script/gen/Pyramid/"), "its entity's Mesh holds what it made: $made")
                 assertEquals(made, world.fieldJson(b, "Mesh", "mesh").trim('"'), "the same fields, the same mesh")
                 assertEquals(5, world.meshes.read(made).vertexCount, "as it wrote it")
+                assertEquals(2f, world.meshes.read(made).find("POSITION")!!.asFloats()[13], "of its fields")
                 world.set(b, "Pyramid", "height", 3f)
                 frames(2)
                 assertNotEquals(made, world.fieldJson(b, "Mesh", "mesh").trim('"'), "changed, it is made again")
+                assertEquals(made, world.fieldJson(a, "Mesh", "mesh").trim('"'), "and the other keeps its own")
                 world.destroy(a)
                 world.destroy(b)
             }
@@ -263,6 +325,7 @@ class ScriptsTest {
             val angleBefore = number(wheel, "Spin", "angle")
             val updatesBefore = number(wheel, "Spin", "updates")
             install("b")
+            val replaced = java.lang.ref.WeakReference(loaderOf(host))
             assertTrue(host.reload(), "the edited scripts load: ${host.errors}")
             assertEquals(2, host.generation)
             assertEquals(setOf("Feeder", "Spin"), host.scripts, "a script whose class is gone is no longer one")
@@ -287,8 +350,17 @@ class ScriptsTest {
             assertEquals(5f, number(wheel, "Spin", "laps"), "what it did before throwing is kept, and it is called again")
             assertTrue(number(source, "Feeder", "prepared") >= prepared + 2, "and the other scripts were not stopped by it")
 
-            // ---- compiled in the process: Kotlin's own compiler, on a thread of its own, as the engine's programs do --
+            // ---- the code that was replaced can go --------------------------------------------------------------
+            for (i in 0 until 50) { if (replaced.get() == null) break; System.gc(); Thread.sleep(10); frames(1) }
+            assertEquals(null, replaced.get(), "a build that was replaced is unloaded")
+
+            // ---- the host gone, nothing runs, and the data is still the scene's ---------------------------------
+            val laps = world.fieldJson(wheel, "Spin", "laps")
             host.close()
+            frames(2)
+            assertEquals(laps, world.fieldJson(wheel, "Spin", "laps"), "with the host gone nothing runs, and the data is still the scene's")
+
+            // ---- compiled in the process: Kotlin's own compiler, on a thread of its own, as the engine's programs do --
             val sources = Files.createTempDirectory("koral-engine-kotlin-sources")
             val built = Files.createTempDirectory("koral-engine-kotlin-built")
             val kotlinc = InProcessKotlinCompiler(listOf(sources), System.getProperty("java.class.path"),

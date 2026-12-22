@@ -220,6 +220,8 @@ file by the scene `koral-play` runs, with the same picture to the pixel. The int
 
 ### E6: Scripts
 
+C# was dropped on 2026-12-22: scripts are Kotlin alone. What is said of C# below is as it was built then.
+
 - A C API for the ECS, and C# and Kotlin layers over it.
 - `Script`: a class whose fields are a component type (data in the ECS) and whose lifecycle methods are
   called on each component (created, started, update, late and fixed update, enabled, disabled,

@@ -13,4 +13,4 @@ What it needs:
 - A GPU with Vulkan 1.3 and its driver.
 - A C++23 compiler, CMake, Ninja and [vcpkg](https://vcpkg.io).
 - A checkout of [Koral](https://github.com/radueduard/Koral), staged (see [Building the engine](building.md)).
-- For C# scripts, the .NET 10 runtime; for Kotlin scripts, Java 25 or later.
+- For scripts, Java 25 or later.

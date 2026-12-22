@@ -699,8 +699,8 @@ Resources are shared and counted: an image lives while a node or a component hol
 ### The scene
 
 What a scene is made of besides meshes is no part of the graph: the engine's **package** (`packages/koral`,
-`kscript::PackageDirectory()`, or where `KORAL_ENGINE_PACKAGE` says) has it as scripts, data and nothing else, in
-C# and in Kotlin alike. Every document declares them from their sources (`kscript::DeclarePackage`) before anything
+`kscript::PackageDirectory()`, or where `KORAL_ENGINE_PACKAGE` says) has it as scripts, data and nothing else.
+Every document declares them from their sources (`kscript::DeclarePackage`) before anything
 runs, so an entity can be given one and a file can name one in any project, scripts running or not; a host
 compiles them with the project's own, so a script reads a light as it reads its own scripts' components:
 

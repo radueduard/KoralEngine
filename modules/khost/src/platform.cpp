@@ -60,7 +60,7 @@ namespace khost::detail
     {
         if (value.empty() || !Variable(name).empty()) return;
 #ifdef _WIN32
-        // The OS's environment as well as the C runtime's: .NET and the JVM read the OS's.
+        // The OS's environment as well as the C runtime's: the JVM reads the OS's.
         SetEnvironmentVariableW(std::filesystem::path(name).wstring().c_str(), value.wstring().c_str());
         _putenv_s(name, value.string().c_str());
 #else
@@ -83,7 +83,7 @@ namespace khost::detail
     void* LoadLibraryAt(const std::filesystem::path& path, std::string& error)
     {
 #ifdef _WIN32
-        // What it imports is looked for beside it first, as a JDK's or .NET's libraries are laid out.
+        // What it imports is looked for beside it first, as a JDK's libraries are laid out.
         HMODULE library = LoadLibraryExW(path.wstring().c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
         if (!library) error = std::format("{} could not be loaded (error {})", path.string(), GetLastError());
         return library;

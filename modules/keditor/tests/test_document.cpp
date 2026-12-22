@@ -222,13 +222,33 @@ TEST_F(DocumentTest, MaterialKindsNeedNoRunner) {
     keditor::Project project = scene::MakeProject("kinds");
     const auto scripts = project.directory / "scripts";
     std::filesystem::create_directories(scripts);
-    EXPECT_EQ(project.Language(), 0);
-    std::ofstream(scripts / "Toon.cs") << "public sealed class Toon : Material\n{\n    public float softness = 0.2f;\n}\n";
-    EXPECT_EQ(project.Language(), 0) << "a kind alone";
-    std::ofstream(scripts / "Reading.cs") << "public sealed class Reading : Data\n{\n    public float value = 1f;\n}\n";
-    EXPECT_EQ(project.Language(), 0) << "Data is nothing to run either";
-    std::ofstream(scripts / "Mover.cs") << "public sealed class Mover : Setup\n{\n    public float speed = 1f;\n}\n";
-    EXPECT_EQ(project.Language(), 'c') << "a script beside it";
+    EXPECT_FALSE(project.HasScripts());
+    std::ofstream(scripts / "Toon.kt") << "class Toon : Material() {\n    var softness = 0.2f\n}\n";
+    EXPECT_FALSE(project.HasScripts()) << "a kind alone";
+    std::ofstream(scripts / "Reading.kt") << "class Reading : Data() {\n    var value = 1f\n}\n";
+    EXPECT_FALSE(project.HasScripts()) << "Data is nothing to run either";
+    std::ofstream(scripts / "Mover.kt") << "class Mover : Setup() {\n    var speed = 1f\n}\n";
+    EXPECT_TRUE(project.HasScripts()) << "a script beside it";
+    std::filesystem::remove(scripts / "Mover.kt");
+    std::ofstream(scripts / "Tests.kt") << "class Tests : Conditions() {\n    companion object {\n        @Condition(1) @JvmStatic fun any(mesh: EntityMesh): Boolean = true\n    }\n}\n";
+    EXPECT_TRUE(project.HasScripts()) << "conditions are run too";
+    std::filesystem::remove(scripts / "Tests.kt");
+
+    // A module's scripts are the project's to run.
+    keditor::Project module = scene::MakeProject("kinds module");
+    module.module = true;
+    std::string error;
+    ASSERT_TRUE(module.Save(error)) << error;
+    std::filesystem::create_directories(module.directory / "scripts");
+    std::ofstream(module.directory / "scripts" / "Mover.kt") << "class Mover : Setup() {\n    var speed = 1f\n}\n";
+    project.modules = { project.Reference(module.directory) };
+    EXPECT_TRUE(project.HasScripts()) << "a module's";
+    project.modules.clear();
+
+    // One left from when the engine ran C# is none, and is found to be said.
+    std::ofstream(scripts / "Old.cs") << "public sealed class Old : Setup { }\n";
+    EXPECT_FALSE(project.HasScripts()) << "nothing runs C#";
+    EXPECT_EQ(project.CSharpScripts(), std::vector<std::filesystem::path> { scripts / "Old.cs" });
 }
 
 // A Camera was one component, `orthographic` saying which; it is a kind now. What was saved before is the one of it it was.

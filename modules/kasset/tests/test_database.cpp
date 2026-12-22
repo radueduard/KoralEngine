@@ -36,7 +36,7 @@ TEST_F(Project, EveryAssetIsGivenAMeta)
     File("assets/models/ship/Ship.gltf");
     File("assets/models/ship/Ship.bin");
     File("shaders/lit.slang");
-    File("scripts/Spin.cs");
+    File("scripts/Spin.kt");
     File("scenes/main.scene.json");
     File("project.json");
     File(".vscode/settings.json");
@@ -227,7 +227,7 @@ TEST_F(Project, OldReferencesAreTranslated)
     File("assets/sponza/Sponza.gltf");
     File("assets/Red.kmat");
     File("shaders/lit.slang");
-    File("scripts/Spin.cs");
+    File("scripts/Spin.kt");
     File("prefabs/Tree.prefab");
     File("scenes/main.scene.json");
     Database database(root);
@@ -253,7 +253,7 @@ TEST_F(Project, OldReferencesAreTranslated)
     EXPECT_EQ(roundTrip("material:Gold").asset, Id::Named("material/Gold"));
     roundTrip("shader:lit");
     EXPECT_TRUE(roundTrip("shader:lit#vertex").part);
-    roundTrip("script:Spin.cs");
+    roundTrip("script:Spin.kt");
     roundTrip("prefab:Tree.prefab");
     roundTrip("scene:main");
 

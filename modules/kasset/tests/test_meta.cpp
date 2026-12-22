@@ -14,7 +14,6 @@ TEST(Meta, KindsOfFiles)
     EXPECT_EQ(KindOfFile("wall.png"), Kind::eTexture);
     EXPECT_EQ(KindOfFile("sky.hdr"), Kind::eTexture);
     EXPECT_EQ(KindOfFile("lit.slang"), Kind::eShader);
-    EXPECT_EQ(KindOfFile("Spin.cs"), Kind::eScript);
     EXPECT_EQ(KindOfFile("Spin.kt"), Kind::eScript);
     EXPECT_EQ(KindOfFile("main.scene.json"), Kind::eScene);
     EXPECT_EQ(KindOfFile("Tree.prefab"), Kind::ePrefab);

@@ -19,8 +19,8 @@ variable KORAL_ENGINE_PROJECTS to change where that is.
 
 Scripts
 -------
-C# scripts run on the .NET in dotnet\ and Kotlin scripts on the Java runtime in jre\, when the release has them. If
-it does not, C# needs .NET 10 and Kotlin a JDK 25 or later installed on the PC.
+Scripts are written in Kotlin, and run on the Java runtime in jre\ when the release has it. If it does not, they need
+a JDK 25 or later installed on the PC.
 
 To write scripts with completion in an editor of code (Visual Studio Code, Rider, IntelliJ), open the project's
 folder in it: the editor writes the files those tools read when the project is opened.
@@ -30,5 +30,5 @@ Folders
   modules\, shaders\, assets\   the Koral framework's
   packages\koral                 the engine's own scripts, shaders and functions
   packages\modules               modules a project can import (File > Import a module)
-  dotnet\, kotlin\, jre\         what scripts are compiled and run with
+  kotlin\, jre\                  what scripts are compiled and run with
   gradle-wrapper\                given to a project's Kotlin build

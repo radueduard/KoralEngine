@@ -375,7 +375,7 @@ namespace kasset
     {
         if (const auto at = _builtInsByLegacy.find(legacy); at != _builtInsByLegacy.end()) return Reference { at->second, {} };
 
-        // A file of the project's, under a prefix and in its folder: `shader:lit#vertex`, `script:Spin.cs`.
+        // A file of the project's, under a prefix and in its folder: `shader:lit#vertex`, `script:Spin.kt`.
         const auto fileIn = [&](const std::string_view prefix, const std::filesystem::path& folder, const std::string_view suffix) -> std::optional<Reference> {
             const std::string_view rest = legacy.substr(prefix.size());
             const auto hash = rest.find('#');

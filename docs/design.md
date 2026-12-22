@@ -18,7 +18,7 @@ All three are tied together by **a visual, interactive description of render pas
 a node editor.
 
 The engine is written in C++ on top of the Koral framework (`/mnt/w/CLionProjects/Koral`, branch
-`v2-development`). Scripts are written in Kotlin or C#. The engine lives in this repository, separate from
+`v2-development`). Scripts are written in Kotlin. The engine lives in this repository, separate from
 the framework.
 
 ## Decided
@@ -98,7 +98,7 @@ framework's `Resource`/`ResourceRef` and repository already do.
 
 ### Scripts
 
-- **Languages.** The engine is C++. Scripts are Kotlin or C#, over the framework's existing bindings plus
+- **Languages.** The engine is C++. Scripts are Kotlin, over the framework's existing bindings plus
   a C API for the ECS.
 - **Game scripts** extend the ECS with game logic.
 - **Graphics scripts** produce input resources that have no standard way of being made. For example,
@@ -159,7 +159,7 @@ than embedded. The framework's reflection already writes and reads JSON (`ToJson
 ### Script-defined components
 
 Game scripts can define component types of their own, in the style of Unity's `MonoBehaviour`: a Kotlin
-or C# class whose fields are the component's data, and whose methods the engine calls on each one. The
+class whose fields are the component's data, and whose methods the engine calls on each one. The
 base class is `Script` ("add a script to an entity"), and graphics scripts derive from `GraphicsScript`.
 
 - **Data:** the engine registers the class as a component type defined at run time, with its fields taken
@@ -189,7 +189,7 @@ included.
 
 ### Hot reload
 
-Scripts hot reload, Kotlin and C# both, and so do shaders. The ECS's data lives in the C++ engine, not
+Scripts hot reload, and so do shaders. The ECS's data lives in the C++ engine, not
 in the scripts, so it survives a reload. Component types that change follow the same rule as a changed
 shader: same name and type keep their values, anything else resets.
 
@@ -197,7 +197,7 @@ shader: same name and type keep their values, anything else resets.
 
 The earlier plan's ECS (kecs) is kept and adapted. That plan had an archetype ECS, component types
 defined at run time and named by reflection, cached queries, change ticks, deferred commands, observers,
-a parent/child hierarchy, snapshots across reload, and a C API under C# and Kotlin.
+a parent/child hierarchy, snapshots across reload, and a C API under Kotlin.
 
 What the engine adds to it:
 

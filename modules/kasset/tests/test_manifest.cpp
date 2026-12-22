@@ -29,7 +29,7 @@ TEST(Manifest, WhatTheScenesReachAndNothingElse)
     file("scenes/main.scene.json", R"({ "world": { "a": "@Red.kmat", "b": "prefab:Boat.prefab" } })");
     file("scenes/other.scene.json", R"({ "world": { "a": "@textures/unused.png" } })");
     file("shaders/lit.slang");
-    file("scripts/Spin.cs");
+    file("scripts/Spin.kt");
     Database assets(root);
     assets.Scan();
     const Id main = assets.FindFile("scenes/main.scene.json")->meta.id;
@@ -38,7 +38,7 @@ TEST(Manifest, WhatTheScenesReachAndNothingElse)
     const auto has = [&](const char* path) { return std::ranges::contains(manifest.files, fs::path(path)); };
     for (const char* path : { "scenes/main.scene.json", ".koral/meta/scenes/main.scene.json.meta", "assets/Red.kmat", "assets/textures/wall.png", ".koral/meta/assets/textures/wall.png.meta",
                               "prefabs/Boat.prefab", "assets/models/ship/Ship.gltf", ".koral/meta/assets/models/ship/Ship.gltf.meta", "assets/models/ship/Ship.bin",
-                              "project.json", "shaders/lit.slang", "scripts/Spin.cs" })
+                              "project.json", "shaders/lit.slang", "scripts/Spin.kt" })
         EXPECT_TRUE(has(path)) << path;
     EXPECT_FALSE(has("assets/textures/unused.png")) << "what no scene of it has";
     EXPECT_FALSE(has("scenes/other.scene.json"));

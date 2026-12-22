@@ -461,7 +461,7 @@ namespace keditor
                         if (!asset.file.empty() && asset.parent.empty() && !asset.builtIn && asset.kind != Kind::eScript && asset.kind != Kind::eMesh
                             && asset.kind != Kind::eLight && asset.kind != Kind::eCamera)
                             ofFile.try_emplace(asset.file.lexically_normal().generic_string(), &asset);
-                    static const std::set<std::string> written { ".kt", ".kts", ".cs", ".csproj", ".json", ".md", ".txt", ".slang", ".toml", ".yaml", ".yml", ".xml",
+                    static const std::set<std::string> written { ".kt", ".kts", ".json", ".md", ".txt", ".slang", ".toml", ".yaml", ".yml", ".xml",
                                                                  ".gradle", ".props", ".ini", ".cfg", ".glsl", ".hlsl", ".kmat", ".kgen", ".kfunc", ".prefab" };
                     for (const auto& file : _session->AssetFolderFiles(shown)) {
                         if (const auto it = ofFile.find(file.lexically_normal().generic_string()); it != ofFile.end()) {
@@ -470,7 +470,7 @@ namespace keditor
                             continue;
                         }
                         const std::string ending = lower(file.extension().string());
-                        const bool source = ending == ".kt" || ending == ".kts" || ending == ".cs";
+                        const bool source = ending == ".kt" || ending == ".kts";
                         const bool text = written.contains(ending);
                         const std::string key = file.generic_string();
                         std::vector<kui::MenuItem> menu;
@@ -1315,8 +1315,7 @@ namespace keditor
                 rows.push_back(Small("Open in the graph", [this, asset] { _session->OpenAsset(asset); SetState(); }));
                 break;
             default:
-                rows.push_back(kgui::Muted(std::format("{}, in {}: {}.", ScriptLook(asset.group).what, asset.file.extension() == ".kt" ? "Kotlin" : "C#",
-                                                       asset.file.filename().string())));
+                rows.push_back(kgui::Muted(std::format("{}: {}.", ScriptLook(asset.group).what, asset.file.filename().string())));
                 rows.push_back(Small("Open its file in Visual Studio Code", [this, file = asset.file] { _session->OpenInCode(file); }));
                 break;
             }

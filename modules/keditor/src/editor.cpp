@@ -1470,11 +1470,9 @@ namespace keditor
             std::string _confirmWhat;
             std::function<void()> _confirmed;
 
-            /** The language a new project's scripts are in, asked once its folder is chosen: C# or Kotlin, all of them. */
             /** What a new project is to be, as its form has it so far. */
             struct NewProjectForm {
                 std::string name;
-                char language = 'k';                            ///< 'c' C#, 'k' Kotlin: every script of it, and of what it imports.
                 bool module = false;                            ///< A module, for projects to import: its one scene is for trying it out.
                 std::string folder;                             ///< What it is made in: at folder/name.
                 std::vector<std::filesystem::path> picked;      ///< Modules picked from elsewhere: offered beside those found in the folder.
@@ -1482,7 +1480,7 @@ namespace keditor
             };
             NewProjectForm _newProject;
 
-            /** Opens the form for a new project: named nothing yet, in the projects folder, in Kotlin, importing nothing. */
+            /** Opens the form for a new project: named nothing yet, in the projects folder, importing nothing. */
             void AskForNewProject()
             {
                 SetState([&] {
@@ -1504,12 +1502,6 @@ namespace keditor
                 rows.push_back(kui::TextField(kui::TextFieldOptions { .text = form.name, .placeholder = "What it is called: its folder's name too",
                                                                       .onChanged = [this](const std::string& typed) { _newProject.name = typed; }, .width = 520.f }));
 
-                rows.push_back(label("Its scripts are in"));
-                rows.push_back(kui::Row({
-                    kui::RadioButton(form.language == 'c', [this] { SetState([&] { _newProject.language = 'c'; }); }, "C#"),
-                    kui::RadioButton(form.language == 'k', [this] { SetState([&] { _newProject.language = 'k'; }); }, "Kotlin"),
-                }, kui::FlexOptions {}.SetGap(16.f)));
-
                 rows.push_back(label("It is"));
                 rows.push_back(kui::RadioButton(!form.module, [this] { SetState([&] { _newProject.module = false; }); }, "A project: its scenes, and what they are made of"));
                 rows.push_back(kui::RadioButton(form.module, [this] { SetState([&] { _newProject.module = true; }); },
@@ -1524,7 +1516,7 @@ namespace keditor
                 const std::filesystem::path at = std::filesystem::path(form.folder) / form.name;
                 rows.push_back(muted(form.name.empty() ? "Made in a folder of its name, there." : std::format("Made at {}", at.generic_string())));
 
-                // What it imports: the modules in the folder it is made in, and any picked from elsewhere — those of its language.
+                // What it imports: the modules in the folder it is made in, and any picked from elsewhere.
                 rows.push_back(label("It imports"));
                 std::vector<keditor::Project> offered = keditor::Project::ModulesIn(form.folder);
                 for (auto& official : keditor::Project::ModulesIn(keditor::Project::OfficialModules()))     // the engine's own, wherever it is made
@@ -1536,11 +1528,7 @@ namespace keditor
                         offered.push_back(std::move(module));
                 }
                 std::erase_if(form.imports, [&](const auto& chosen) { return std::ranges::none_of(offered, [&](const auto& module) { return module.directory == chosen; }); });
-                bool any = false;
                 for (const auto& module : offered) {
-                    const char language = module.Language();
-                    if (language != 0 && language != form.language) continue;      // only what is in its language can be imported
-                    any = true;
                     const bool on = std::ranges::contains(form.imports, module.directory);
                     rows.push_back(kui::Checkbox(on, [this, folder = module.directory](const bool ticked) {
                         SetState([&] {
@@ -1549,7 +1537,7 @@ namespace keditor
                         });
                     }, std::format("{}   ·   {}", module.name, module.directory.generic_string())));
                 }
-                if (!any) rows.push_back(muted(std::format("No module in {} there has its scripts in {}.", form.folder.empty() ? "the folder" : form.folder, form.language == 'k' ? "Kotlin" : "C#")));
+                if (offered.empty()) rows.push_back(muted(std::format("There is no module in {}.", form.folder.empty() ? "the folder" : form.folder)));
                 rows.push_back(kui::Button("Add a module from a folder...", [this] { SetState([&] { _dialog = Dialog::eNewProjectModule; }); },
                                            kui::ButtonOptions {}.SetStyle(kui::ButtonStyle::eSecondary)));
 
@@ -1558,7 +1546,7 @@ namespace keditor
                     const bool named = !made.name.empty() && made.name.find_first_of("/\\:*?\"<>|") == std::string::npos && made.name != "." && made.name != "..";
                     if (!named) { _session->Say("A project's name is its folder's: some letters, and none of / \\ : * ? \" < > |.", true); SetState(); return; }
                     if (made.folder.empty()) { _session->Say("Say which folder it is made in.", true); SetState(); return; }
-                    if (_session->NewProject(std::filesystem::path(made.folder) / made.name, made.language, made.module, made.imports)) SetState([&] { _dialog = Dialog::eNone; });
+                    if (_session->NewProject(std::filesystem::path(made.folder) / made.name, made.module, made.imports)) SetState([&] { _dialog = Dialog::eNone; });
                     else SetState();
                 };
                 if (_session->Failed()) rows.push_back(Problem(_session->Status()));
@@ -1568,15 +1556,13 @@ namespace keditor
                 return kui::Padding(kui::EdgeInsets::All(16.f), kui::Column(std::move(rows), kui::FlexOptions {}.SetCrossAxisAlignment(kui::CrossAxisAlignment::eStart).SetGap(8.f)).Width(640.f));
             }
 
-            /** A module picked for the new project from a folder of its own: imported when it is one, and in the language. */
+            /** A module picked for the new project from a folder of its own: imported when it is one. */
             void PickModuleForNewProject(const std::filesystem::path& folder)
             {
                 keditor::Project module;
                 std::string error;
                 if (!keditor::Project::Open(folder, module, error)) _session->Say(error, true);
                 else if (!module.module) _session->Say(std::format("{} is a project, not a module: only a module is imported.", module.name), true);
-                else if (const char language = module.Language(); language != 0 && language != _newProject.language)
-                    _session->Say(std::format("{}'s scripts are in {}: what is imported is in the new one's language.", module.name, language == 'k' ? "Kotlin" : "C#"), true);
                 else {
                     if (!std::ranges::contains(_newProject.picked, module.directory)) _newProject.picked.push_back(module.directory);
                     if (!std::ranges::contains(_newProject.imports, module.directory)) _newProject.imports.push_back(module.directory);
@@ -2234,7 +2220,7 @@ namespace keditor
                         [this](const std::filesystem::path& chosen) { SetState([&] { _dialog = Dialog::eNone; }); _session->ImportAsset(chosen); },
                         [this] { SetState([&] { _dialog = Dialog::eNone; }); });
                 case Dialog::eNewShader: return NewFileDialog("A new shader", "Its name: the module a pipeline names", Session::ShaderKinds(), true);
-                case Dialog::eNewScript: return NewFileDialog("A new script", "Its name: the class, and the component", _session->ScriptKindsHere(), false);
+                case Dialog::eNewScript: return NewFileDialog("A new script", "Its name: the class, and the component", Session::ScriptKinds(), false);
                 case Dialog::eNewFunction: return FunctionDialog();
                 default: return {};
                 }

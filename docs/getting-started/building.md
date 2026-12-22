@@ -37,11 +37,10 @@ cmake-build-release/koral-editor [project folder]
 cmake-build-release/koral-play <project folder | scene file>
 ```
 
-`koral-editor` and `koral-play` run a project's C# or Kotlin scripts themselves: the build puts the engine's C# layer in
-`dotnet/` and its Kotlin layer, with Kotlin's compiler, in `kotlin/` beside them. C# needs the .NET 10 runtime on the
-machine; Kotlin needs Java 25 or later (`JAVA_HOME`, or the JDK the engine was built with).
+`koral-editor` and `koral-play` run a project's scripts themselves: the build puts the engine's Kotlin layer, with
+Kotlin's compiler, in `kotlin/` beside them. Scripts need Java 25 or later on the machine (`JAVA_HOME`, or the JDK the engine was built with).
 
-Configured with `-DKORAL_ENGINE_SHIP_RUNTIMES=ON`, the build puts a .NET 10 runtime in `dotnet/` and a JRE in `jre/`
-beside the programs too (about 170 MB), so that they run a project's scripts on a machine that has neither installed.
+Configured with `-DKORAL_ENGINE_SHIP_RUNTIMES=ON`, the build puts a JRE in `jre/` beside the programs too
+(about 95 MB), so that they run a project's scripts on a machine that has no Java installed.
 
 Next: [A first project](first-project.md).

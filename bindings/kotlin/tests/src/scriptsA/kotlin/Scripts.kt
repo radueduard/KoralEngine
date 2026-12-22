@@ -94,6 +94,19 @@ class Ramp : ResourceScript() {
     }
 }
 
+/** As the editor writes a new script. */
+class Roller : Setup(), PerFrame {
+    var speed = 0f
+
+    override fun initialize() {
+        if (speed == 0f) speed = 45f
+    }
+
+    override fun update(delta: Float) {
+        world.setRotation(entity, world.rotationOf(entity) + Vec3(0f, speed * delta, 0f))
+    }
+}
+
 /** A mesh made of its fields: made again when they change, and shared by every entity of the same ones. */
 class Pyramid : koral.engine.Setup(), koral.engine.MeshGenerator {
     var height = 1f

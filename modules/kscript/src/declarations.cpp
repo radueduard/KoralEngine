@@ -1,6 +1,6 @@
 //
-// kscript: a script's component, read from its source. Not a compiler: enough of C# and Kotlin to find the classes
-// that are scripts, their public fields at the top of the class, and what each starts as.
+// kscript: a script's component, read from its source. Not a compiler: enough of Kotlin to find the classes that are
+// scripts, their public properties at the top of the class, and what each starts as.
 //
 
 #include <kscript/declarations.h>
@@ -27,7 +27,7 @@ extern "C" __declspec(dllimport) unsigned long __stdcall GetModuleFileNameW(void
 namespace kscript
 {
     namespace {
-        /** A field type as both hosts describe it: its name among components, its size and its alignment. */
+        /** A field type as the host describes it: its name among components, its size and its alignment. */
         struct Kind {
             const char* name;
             std::size_t size, alignment;
@@ -35,27 +35,16 @@ namespace kscript
             std::size_t numbers;    // how many make it up
         };
 
-        const Kind* KindOf(const std::string& type, const bool kotlin)
+        const Kind* KindOf(const std::string& type)
         {
-            static const std::map<std::string, Kind, std::less<>> csharp {
-                { "float", { "f32", 4, 4, 'f', 1 } }, { "double", { "f64", 8, 8, 'd', 1 } }, { "bool", { "bool", 1, 1, 'b', 1 } },
-                { "sbyte", { "i8", 1, 1, 'i', 1 } }, { "short", { "i16", 2, 2, 'i', 1 } }, { "int", { "i32", 4, 4, 'i', 1 } }, { "long", { "i64", 8, 8, 'i', 1 } },
-                { "byte", { "u8", 1, 1, 'u', 1 } }, { "ushort", { "u16", 2, 2, 'u', 1 } }, { "uint", { "u32", 4, 4, 'u', 1 } }, { "ulong", { "u64", 8, 8, 'u', 1 } },
-                { "Vec2", { "vec2", 8, 4, 'f', 2 } }, { "Vec3", { "vec3", 12, 4, 'f', 3 } }, { "Vec4", { "vec4", 16, 4, 'f', 4 } },
-                { "IVec2", { "ivec2", 8, 4, 'i', 2 } }, { "IVec3", { "ivec3", 12, 4, 'i', 3 } }, { "IVec4", { "ivec4", 16, 4, 'i', 4 } },
-                { "UVec2", { "uvec2", 8, 4, 'u', 2 } }, { "UVec3", { "uvec3", 12, 4, 'u', 3 } }, { "UVec4", { "uvec4", 16, 4, 'u', 4 } },
-                { "Mat4", { "mat4", 64, 4, 'f', 16 } }, { "Quat", { "quat", 16, 4, 'f', 4 } }, { "Entity", { "entity", 8, 4, 'e', 2 } },
-                { "string", { "string", sizeof(std::string), alignof(std::string), 's', 0 } },
-            };
-            static const std::map<std::string, Kind, std::less<>> kotlinTypes {
+            static const std::map<std::string, Kind, std::less<>> types {
                 { "Float", { "f32", 4, 4, 'f', 1 } }, { "Double", { "f64", 8, 8, 'd', 1 } }, { "Int", { "i32", 4, 4, 'i', 1 } },
                 { "Long", { "i64", 8, 8, 'i', 1 } }, { "Boolean", { "bool", 1, 1, 'b', 1 } },
                 { "Vec2", { "vec2", 8, 4, 'f', 2 } }, { "Vec3", { "vec3", 12, 4, 'f', 3 } }, { "Vec4", { "vec4", 16, 4, 'f', 4 } },
                 { "Mat4", { "mat4", 64, 4, 'f', 16 } }, { "Quat", { "quat", 16, 4, 'f', 4 } }, { "Entity", { "entity", 8, 4, 'e', 2 } },
                 { "String", { "string", sizeof(std::string), alignof(std::string), 's', 0 } },
             };
-            const auto& types = kotlin ? kotlinTypes : csharp;
-            // `Koral.Vec3`, `koral.Vec3`: the same type.
+            // `koral.Vec3` and `Vec3`: the same type.
             const std::string bare = type.substr(type.rfind('.') == std::string::npos ? 0 : type.rfind('.') + 1);
             const auto it = types.find(bare);
             return it == types.end() ? nullptr : &it->second;
@@ -71,14 +60,14 @@ namespace kscript
 
         /**
          * What a Texture field starts as, by the name of the picture: `Texture.White` (`$white`), `Texture.Black`,
-         * `Texture.Normal`, or one given by name — `"@textures/ramp.png"`, `new("...")`, `Texture("...")`. Null for what
+         * `Texture.Normal`, or one given by name — `Texture("@textures/ramp.png")`, `"@textures/ramp.png"`. Null for what
          * is not understood without running it.
          */
         std::optional<std::string> PictureOf(const std::string& value)
         {
             if (value.empty()) return "$white";
             static const std::regex constant(R"(^(?:[\w.]+\.)?Texture\.(White|Black|Normal)$)");
-            static const std::regex named(R"rx(^(?:new\s*(?:[\w.]+)?\s*\(|(?:[\w.]+\.)?Texture\s*\()?\s*"((?:[^"\\]|\\.)*)"\s*\)?$)rx");
+            static const std::regex named(R"rx(^(?:(?:[\w.]+\.)?Texture\s*\()?\s*"((?:[^"\\]|\\.)*)"\s*\)?$)rx");
             std::smatch found;
             if (std::regex_match(value, found, constant)) {
                 std::string name = "$" + found[1].str();
@@ -86,7 +75,7 @@ namespace kscript
                 return name;
             }
             if (!std::regex_match(value, found, named)) return std::nullopt;
-            // Kotlin writes a dollar in a string as `\$`.
+            // A dollar in a string is written `\$`.
             std::string name;
             const std::string said = found[1].str();
             for (std::size_t i = 0; i < said.size(); ++i) {
@@ -146,10 +135,10 @@ namespace kscript
         }
 
         /**
-         * What is declared at the top of a class's body, a statement each: up to a `;` (or, in Kotlin, the end of a line
-         * outside brackets). What has a body of its own — a method, a property's accessors, an init block — is none.
+         * What is declared at the top of a class's body, a statement each: up to the end of a line outside brackets, or a
+         * `;`. What has a body of its own — a function, a property's accessors, an init block — is none.
          */
-        std::vector<std::string> Statements(const std::string& body, const bool kotlin)
+        std::vector<std::string> Statements(const std::string& body)
         {
             std::vector<std::string> statements;
             std::string current;
@@ -173,21 +162,21 @@ namespace kscript
                     if (i < body.size()) current += '"';
                     continue;
                 }
-                if (c == '{') { nested = true; i = Closing(body, i); if (!kotlin) end(); continue; }
+                if (c == '{') { nested = true; i = Closing(body, i); continue; }
                 if (c == '(' || c == '[' || c == '<') ++brackets;
                 else if (c == ')' || c == ']' || c == '>') brackets = std::max(brackets - 1, 0);
-                if (c == ';' || (kotlin && c == '\n' && brackets == 0)) { end(); continue; }
+                if (c == ';' || (c == '\n' && brackets == 0)) { end(); continue; }
                 current += c;
             }
             end();
             return statements;
         }
 
-        /** The numbers of a starting value: `2f`, `-0.5`, `new(1f, 0.85f, 0.6f)`, `Vec3(1f, 1f, 1f)`, `true`. None when it is anything else. */
+        /** The numbers of a starting value: `2f`, `-0.5`, `Vec3(1f, 0.85f, 0.6f)`, `true`. None when it is anything else. */
         std::optional<std::vector<double>> Numbers(const std::string& value)
         {
-            static const std::regex number(R"(^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?:[fFdDmM]|[uU]?[lL]{0,2}|[lL][uU])?\s*$)");
-            static const std::regex made(R"(^\s*(?:new\s*)?(?:[\w.]+)?\s*\(([\s\S]*)\)\s*$)");
+            static const std::regex number(R"(^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?:[fF]|[uU]?L?)\s*$)");
+            static const std::regex made(R"(^\s*[\w.]+\s*\(([\s\S]*)\)\s*$)");
             std::smatch found;
             if (value == "true") return std::vector { 1.0 };
             if (value == "false") return std::vector { 0.0 };
@@ -212,7 +201,7 @@ namespace kscript
             return numbers;
         }
 
-        /** What a Kotlin property is when its type is not written: what it is initialised to says. */
+        /** What a property is when its type is not written: what it is initialised to says. */
         std::string Inferred(const std::string& value)
         {
             // Text, before anything a number would be taken for: "127.0.0.1" has dots in it, and "" nothing at all.
@@ -231,11 +220,11 @@ namespace kscript
             return {};
         }
 
-        /** A number as a source writes it: `0`, `-1.5f`, `1e3`, `2.0d`. Null for what is no number. */
+        /** A number as a source writes it: `0`, `-1.5f`, `1e3`, `2L`. Null for what is no number. */
         std::optional<float> Literal(std::string text)
         {
             text = Trim(text);
-            while (!text.empty() && (text.back() == 'f' || text.back() == 'F' || text.back() == 'd' || text.back() == 'D' || text.back() == 'L')) text.pop_back();
+            while (!text.empty() && (text.back() == 'f' || text.back() == 'F' || text.back() == 'L')) text.pop_back();
             if (text.empty()) return std::nullopt;
             // Whatever the C locale says a number is (from_chars, not strtof): see Numbers.
             const char* first = text.c_str() + (text.front() == '+' ? 1 : 0);
@@ -245,17 +234,17 @@ namespace kscript
         }
 
         /**
-         * What a field is kept within, as its attributes say: C#'s `[Range(0, 10)]` and `[Min(0)]`, Kotlin's `@Range(0f, 10f)`
-         * and `@Min(0f)` — as Unity has them. What an editor lets it be set to; `[Logarithmic]`, how it is dragged; and
-         * `[Shown]`, whether it is among the few shown of its component at first.
+         * What a field is kept within, as its annotations say: `@Range(0f, 10f)` and `@Min(0f)`, as Unity has them. What an
+         * editor lets it be set to; `@Logarithmic`, how it is dragged; and `@Shown`, whether it is among the few shown of its
+         * component at first.
          */
         void Limits(const std::string& statement, kecs::FieldDescription& field)
         {
-            static const std::regex range(R"([\[@,]\s*(?:[\w.]+\.)?Range\s*\(\s*(?:min\s*=\s*)?([^,()]+),\s*(?:max\s*=\s*)?([^,()]+)\))");
-            static const std::regex least(R"([\[@,]\s*(?:[\w.]+\.)?Min\s*\(\s*(?:min\s*=\s*)?([^,()]+)\))");
-            static const std::regex logarithmic(R"([\[@,]\s*(?:[\w.]+\.)?Logarithmic\b)");
-            static const std::regex shown(R"([\[@,]\s*(?:[\w.]+\.)?Shown\b)");
-            static const std::regex choices(R"([\[@,]\s*(?:[\w.]+\.)?Choices\s*\(([^)]*)\))");
+            static const std::regex range(R"(@(?:[\w.]+\.)?Range\s*\(\s*(?:min\s*=\s*)?([^,()]+),\s*(?:max\s*=\s*)?([^,()]+)\))");
+            static const std::regex least(R"(@(?:[\w.]+\.)?Min\s*\(\s*(?:min\s*=\s*)?([^,()]+)\))");
+            static const std::regex logarithmic(R"(@(?:[\w.]+\.)?Logarithmic\b)");
+            static const std::regex shown(R"(@(?:[\w.]+\.)?Shown\b)");
+            static const std::regex choices(R"(@(?:[\w.]+\.)?Choices\s*\(([^)]*)\))");
             static const std::regex choice(R"rx("((?:[^"\\]|\\.)*)")rx");
             std::smatch found;
             field.logarithmic = std::regex_search(statement, logarithmic);
@@ -291,14 +280,14 @@ namespace kscript
 
         enum class PortRead { eNone, ePort, eValue };
         /**
-         * A pass script's member as it is marked: `@NodeInput` / `[NodeInput]` of a Koral resource type, a port it is
+         * A pass script's member as it is marked: `@NodeInput` of a Koral resource type, a port it is
          * wired (`writes = true`, one it writes); `@NodeOutput`, a port it makes and gives; `@NodeInput` of a value, a
          * value input (eValue, a field as a script's are). Unmarked, it is the script's own (eNone).
          */
         PortRead PassPort(const std::string& name, const std::string& written, const std::string& statement, const std::string& where, ScriptType& type,
                           std::vector<std::string>& problems)
         {
-            static const std::regex input(R"((?:@|\[\s*)NodeInput\b)"), output(R"((?:@|\[\s*)NodeOutput\b)"), writes(R"(NodeInput\s*\(\s*[Ww]rites\s*[=:]\s*true)");
+            static const std::regex input(R"(@(?:[\w.]+\.)?NodeInput\b)"), output(R"(@(?:[\w.]+\.)?NodeOutput\b)"), writes(R"(NodeInput\s*\(\s*(?:writes\s*=\s*)?true)");
             const bool in = std::regex_search(statement, input), out = std::regex_search(statement, output);
             if (!in && !out) return PortRead::eNone;
             const std::string kind = PortKind(written);
@@ -351,18 +340,16 @@ namespace kscript
 
         /**
          * What a resource is made with, as its source writes it, as JSON: a string (`"eR32_SFLOAT"`, flags as
-         * `"eSampled | eStorage"`), a number, true or false, a vector (`new(256, 256)`), a list (`["eSampled"]`,
-         * `listOf(...)`), another field by name (`nameof(Height)`, `::height.name`, `height`), or an enumeration's value
-         * (`Format.eR32_SFLOAT`). Null for what is not understood without running it.
+         * `"eSampled | eStorage"`), a number, true or false, a vector (`UVec2(256, 256)`), a list (`listOf("eSampled")`),
+         * another property by name (`::height.name`, `height`), or an enumeration's value (`ImageFormat.eR32_SFLOAT`). Null for what is not understood without running it.
          */
         std::optional<std::string> SettingJson(std::string value)
         {
             value = Trim(value);
             static const std::regex text(R"rx(^"((?:[^"\\]|\\.)*)"$)rx");
-            static const std::regex nameOf(R"(^nameof\s*\(\s*([\w.]+)\s*\)$)");
             static const std::regex reference(R"(^(?:this)?::(\w+)\.name$)");
             static const std::regex word(R"(^[A-Za-z_][\w.]*$)");
-            static const std::regex listed(R"(^(?:\[([\s\S]*)\]|new\s*(?:\w+\s*)?\[\s*\]\s*\{([\s\S]*)\}|(?:listOf|arrayOf|setOf)\s*\(([\s\S]*)\))$)");
+            static const std::regex listed(R"(^(?:listOf|arrayOf|setOf)\s*\(([\s\S]*)\)$)");
             std::smatch found;
             if (std::regex_match(value, found, text)) {
                 const std::string said = found[1].str();
@@ -374,14 +361,10 @@ namespace kscript
                 return list + "]";
             }
             if (value == "true" || value == "false") return value;
-            if (std::regex_match(value, found, nameOf) || std::regex_match(value, found, reference)) {
-                const std::string name = found[1].str();
-                return JsonString(name.substr(name.rfind('.') == std::string::npos ? 0 : name.rfind('.') + 1));
-            }
+            if (std::regex_match(value, found, reference)) return JsonString(found[1].str());
             if (std::regex_match(value, found, listed)) {
-                const std::string inside = found[1].matched ? found[1].str() : found[2].matched ? found[2].str() : found[3].str();
                 std::string list = "[";
-                for (const auto& part : Arguments(inside)) {
+                for (const auto& part : Arguments(found[1].str())) {
                     const auto one = SettingJson(part);
                     if (!one) return std::nullopt;
                     list += (list.size() > 1 ? ", " : "") + *one;
@@ -409,8 +392,8 @@ namespace kscript
             resource.name = name;
             resource.kind = written.substr(written.rfind('.') == std::string::npos ? 0 : written.rfind('.') + 1);
             if (value.empty()) return resource;
-            static const std::regex made(R"(^\s*(?:new\b\s*)?(?:[\w.]+)?\s*\(([\s\S]*)\)\s*$)");
-            static const std::regex named(R"(^(\w+)\s*[:=]\s*([\s\S]+)$)");
+            static const std::regex made(R"(^\s*[\w.]+\s*\(([\s\S]*)\)\s*$)");
+            static const std::regex named(R"(^(\w+)\s*=\s*([\s\S]+)$)");
             std::smatch found;
             if (!std::regex_match(value, found, made)) {
                 problems.push_back(std::format("{}{} is made as '{}', which is not understood without running it: it is made as a {} node starts", where, name, value, resource.kind));
@@ -419,7 +402,7 @@ namespace kscript
             for (const auto& argument : Arguments(found[1].str())) {
                 std::smatch part;
                 if (!std::regex_match(argument, part, named)) {
-                    problems.push_back(std::format("{}{} is given '{}': each of what a resource is made with is given by name, `format: ...`", where, name, argument));
+                    problems.push_back(std::format("{}{} is given '{}': each of what a resource is made with is given by name, `format = ...`", where, name, argument));
                     continue;
                 }
                 std::string input = part[1].str();
@@ -455,30 +438,29 @@ namespace kscript
             std::string where;          ///< Its file, as a problem says where.
             std::string path;           ///< Its file, whole: what its type says it is declared in.
             std::string body;           ///< Its body as it is written: where a Conditions class's functions are found.
-            bool kotlin = false, isAbstract = false;
+            bool isAbstract = false;
             std::vector<std::string> pieces;
             std::vector<std::string> statements;
         };
 
         /** Every class @p source declares that derives from anything, in the order it declares them. */
-        std::vector<Class> Classes(const std::string_view source, const bool kotlin, const std::string_view file, const std::string_view path = {})
+        std::vector<Class> Classes(const std::string_view source, const std::string_view file, const std::string_view path = {})
         {
             std::vector<Class> out;
             const std::string text = Uncommented(source);
             const std::string where = file.empty() ? std::string() : std::format("{}: ", file);
-            // A class, what it is said to be before its body, and its body. One with no body (a Kotlin `data class Dot(...)`)
+            // A class, what it is said to be before its body, and its body. One with no body (a `data class Dot(...)`)
             // is passed by: what is said of it ends at the next class, whose body is not its.
             static const std::regex classes(R"(\bclass\s+(\w+)((?:(?!\bclass\s+\w)[^{;])*)\{)");
-            // What it derives from: C#'s first after the colon; Kotlin's the one it calls the constructor of.
-            static const std::regex csharpBase(R"(:\s*(?:[\w.]+\.)?(\w+)\b)");
-            static const std::regex kotlinBase(R"(:\s*(?:[\w.]+\.)?(\w+)\s*\(\s*\))");
-            static const std::regex named(R"rx(ScriptName\s*\(\s*(?:name\s*=\s*)?"([^"]*)"\s*\)\s*\]?\s*[\w\s]*$)rx");
+            // What it derives from: the one it calls the constructor of.
+            static const std::regex derived(R"(:\s*(?:[\w.]+\.)?(\w+)\s*\(\s*\))");
+            static const std::regex named(R"rx(ScriptName\s*\(\s*(?:name\s*=\s*)?"([^"]*)"\s*\)\s*[\w\s]*$)rx");
             static const std::regex piece(R"(\b(PerFrame|FixedStep|BeforeDraw|MeshGenerator|ImageGenerator)\b)");
             for (auto it = std::sregex_iterator(text.begin(), text.end(), classes); it != std::sregex_iterator(); ++it) {
                 const std::smatch& found = *it;
                 const std::string header = found[2].str();
                 std::smatch base;
-                if (!std::regex_search(header, base, kotlin ? kotlinBase : csharpBase)) continue;
+                if (!std::regex_search(header, base, derived)) continue;
                 // What it is said to be, before `class`: abstract, and a ScriptName that names it otherwise.
                 const std::size_t at = static_cast<std::size_t>(found.position(0));
                 const std::size_t from = text.find_last_of(";}{", at == 0 ? 0 : at - 1);
@@ -488,7 +470,6 @@ namespace kscript
                 one.base = base[1].str();
                 one.where = where;
                 one.path = std::string(path);
-                one.kotlin = kotlin;
                 one.isAbstract = std::regex_search(before, std::regex(R"(\babstract\b)"));
                 if (std::smatch name; std::regex_search(before, name, named)) one.component = name[1].str();
                 // The pieces it takes: the names after its base, as its source writes them.
@@ -496,7 +477,7 @@ namespace kscript
                 const std::size_t open = at + static_cast<std::size_t>(found.length(0)) - 1;
                 const std::size_t close = Closing(text, open);
                 one.body = text.substr(open + 1, close - open - 1);
-                one.statements = Statements(one.body, kotlin);
+                one.statements = Statements(one.body);
                 out.push_back(std::move(one));
             }
             return out;
@@ -504,23 +485,22 @@ namespace kscript
 
         /**
          * The script types of @p classes: each that is no abstract class — or is an abstract Data, a kind — whose bases, each
-         * among them, come down from one of the Roots. A base's fields come first, as the hosts lay them out.
+         * among them, come down from one of the Roots. A base's fields come first, as the host lays them out.
          */
         Declarations Resolve(const std::vector<Class>& classes)
         {
             Declarations out;
-            static const std::regex csharpField(R"(^(?:\[[^\]]*\]\s*)*((?:\w+\s+)*)([\w.]+\??)\s+(\w+)\s*(?:=(?!>)\s*([\s\S]*))?$)");
-            static const std::regex kotlinField(R"(^(?:@[\w.]+(?:\([^)]*\))?\s*)*((?:\w+\s+)*)(var|val)\s+(\w+)\s*(?::\s*([\w.]+\??))?\s*(?:=\s*([\s\S]*))?$)");
-            // A Kotlin annotation on a line of its own is the next property's.
+            static const std::regex property(R"(^(?:@[\w.]+(?:\([^)]*\))?\s*)*((?:\w+\s+)*)(var|val)\s+(\w+)\s*(?::\s*([\w.]+\??))?\s*(?:=\s*([\s\S]*))?$)");
+            // An annotation on a line of its own is the next property's.
             static const std::regex annotationsOnly(R"(^(?:@[\w.]+(?:\([^)]*\))?\s*)+$)");
-            const auto find = [&](const std::string& name, const bool kotlin) -> const Class* {
-                for (const auto& c : classes) if (c.name == name && c.kotlin == kotlin) return &c;
+            const auto find = [&](const std::string& name) -> const Class* {
+                for (const auto& c : classes) if (c.name == name) return &c;
                 return nullptr;
             };
             for (const Class& declared : classes) {
-                // A class of conditions: no component, its [Condition(N)] functions (@Condition(N)) by name.
+                // A class of conditions: no component, its @Condition(N) functions by name.
                 if (declared.base == "Conditions" && !declared.isAbstract) {
-                    static const std::regex function(R"([\[@]\s*Condition\s*\(\s*\d+\s*\)\s*\]?[^(]*?\b(\w+)\s*\()");
+                    static const std::regex function(R"(@(?:[\w.]+\.)?Condition\s*\(\s*\d+\s*\)[^(]*?\bfun\s+(\w+)\s*\()");
                     DeclaredConditions conditions { declared.name, declared.path, {} };
                     for (auto it = std::sregex_iterator(declared.body.begin(), declared.body.end(), function); it != std::sregex_iterator(); ++it)
                         conditions.functions.push_back((*it)[1].str());
@@ -533,7 +513,7 @@ namespace kscript
                 while (true) {
                     const std::string& base = chain.back()->base;
                     if (std::ranges::contains(Roots, base)) { root = base; break; }
-                    const Class* above = find(base, declared.kotlin);
+                    const Class* above = find(base);
                     if (!above || std::ranges::contains(chain, above) || chain.size() > 32) break;   // no script's, or round in a circle
                     chain.push_back(above);
                 }
@@ -565,50 +545,31 @@ namespace kscript
                 struct Parsed { std::string name, statement, value; const Kind* kind; };
                 std::vector<Parsed> parsed;
                 for (const Class* each : chain) {
-                    const bool kotlin = each->kotlin;
                     std::string pending;
                     for (const std::string& line : each->statements) {
                         const std::string statement = pending.empty() ? line : pending + " " + line;
-                        if (kotlin && std::regex_match(line, annotationsOnly)) { pending = statement; continue; }
+                        if (std::regex_match(line, annotationsOnly)) { pending = statement; continue; }
                         pending.clear();
                         std::smatch field;
                         std::string name, written, value, modifiers;
-                        if (kotlin) {
-                            if (!std::regex_match(statement, field, kotlinField)) continue;
-                            modifiers = field[1].str();
-                            name = field[3].str();
-                            written = field[4].str();
-                            value = Trim(field[5].str());
-                            if (std::regex_search(modifiers, std::regex(R"(\b(?:private|protected|internal)\b)"))) continue;
-                            if (written.empty()) written = Inferred(value);
-                            if (type.recordsPass) {
-                                // A pass script's ports and values are what it marks: the rest is its own.
-                                const auto port = PassPort(name, written, statement, each->where + type.name + ".", type, out.problems);
-                                if (port != PortRead::eValue) continue;
-                            }
-                            if (type.makesResources && IsResourceKind(written)) {
-                                type.resources.push_back(Resource(name, written, value, each->where + type.name + ".", out.problems));
-                                continue;
-                            }
-                            if (field[2].str() == "val") continue;
-                        } else {
-                            if (!std::regex_match(statement, field, csharpField)) continue;
-                            modifiers = field[1].str();
-                            written = field[2].str();
-                            name = field[3].str();
-                            value = Trim(field[4].str());
-                            if (!std::regex_search(modifiers, std::regex(R"(\bpublic\b)"))) continue;
-                            if (type.recordsPass && !std::regex_search(modifiers, std::regex(R"(\b(?:static|const)\b)"))) {
-                                const auto port = PassPort(name, written, statement, each->where + type.name + ".", type, out.problems);
-                                if (port != PortRead::eValue) continue;
-                            }
-                            if (type.makesResources && IsResourceKind(written) && !std::regex_search(modifiers, std::regex(R"(\b(?:static|const)\b)"))) {
-                                type.resources.push_back(Resource(name, written, value, each->where + type.name + ".", out.problems));
-                                continue;
-                            }
-                            if (std::regex_search(modifiers, std::regex(R"(\b(?:static|const|readonly|override|abstract|virtual|event)\b)"))) continue;
+                        if (!std::regex_match(statement, field, property)) continue;
+                        modifiers = field[1].str();
+                        name = field[3].str();
+                        written = field[4].str();
+                        value = Trim(field[5].str());
+                        if (std::regex_search(modifiers, std::regex(R"(\b(?:private|protected|internal)\b)"))) continue;
+                        if (written.empty()) written = Inferred(value);
+                        if (type.recordsPass) {
+                            // A pass script's ports and values are what it marks: the rest is its own.
+                            const auto port = PassPort(name, written, statement, each->where + type.name + ".", type, out.problems);
+                            if (port != PortRead::eValue) continue;
                         }
-                        const Kind* kind = type.material && IsTexture(written) ? &TextureKind : KindOf(written, kotlin);
+                        if (type.makesResources && IsResourceKind(written)) {
+                            type.resources.push_back(Resource(name, written, value, each->where + type.name + ".", out.problems));
+                            continue;
+                        }
+                        if (field[2].str() == "val") continue;
+                        const Kind* kind = type.material && IsTexture(written) ? &TextureKind : KindOf(written);
                         if (!kind) {
                             out.problems.push_back(std::format("{}{}.{} is a {}, which a {} cannot keep", each->where, type.name, name, written.empty() ? "type not written" : written,
                                                                IsTexture(written) ? "script (only a Material has pictures)" : "script"));
@@ -631,9 +592,9 @@ namespace kscript
                     Limits(statement, type.fields.back());
                     if (kind->scalar == 's') {
                         // Text: what is between its quotes, as it is written there — or nothing.
-                        static const std::regex quoted(R"rx(^@?"((?:[^"\\]|\\.)*)"$)rx");
+                        static const std::regex quoted(R"rx(^"((?:[^"\\]|\\.)*)"$)rx");
                         std::smatch found;
-                        if (value.empty() || value == "null" || value == "\"\"" || value == "string.Empty" || value == "String.Empty") {}
+                        if (value.empty() || value == "null" || value == "\"\"") {}
                         else if (std::regex_match(value, found, quoted)) {
                             std::string text;
                             const std::string said = found[1].str();
@@ -678,9 +639,9 @@ namespace kscript
         }
     }
 
-    Declarations Declare(const std::string_view source, const bool kotlin, const std::string_view file)
+    Declarations Declare(const std::string_view source, const std::string_view file)
     {
-        return Resolve(Classes(source, kotlin, file));
+        return Resolve(Classes(source, file));
     }
 
     Declarations DeclareFiles(const std::filesystem::path& path)
@@ -691,8 +652,8 @@ namespace kscript
             for (auto it = std::filesystem::recursive_directory_iterator(path, ignored); it != std::filesystem::recursive_directory_iterator(); it.increment(ignored)) {
                 const auto& file = it->path();
                 const std::string text = file.generic_string();
-                if (text.find("/bin/") != std::string::npos || text.find("/obj/") != std::string::npos || text.find("/build/") != std::string::npos) continue;
-                if (file.extension() == ".cs" || file.extension() == ".kt") files.push_back(file);
+                if (text.find("/build/") != std::string::npos) continue;
+                if (file.extension() == ".kt") files.push_back(file);
             }
             std::ranges::sort(files);
         } else {
@@ -710,7 +671,7 @@ namespace kscript
             std::ifstream in(file, std::ios::binary);
             if (!in) { out.problems.push_back(std::format("{} could not be read", file.generic_string())); continue; }
             const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            auto found = Classes(source, file.extension() == ".kt", file.filename().generic_string(), file.generic_string());
+            auto found = Classes(source, file.filename().generic_string(), file.generic_string());
             classes.insert(classes.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
         }
         auto resolved = Resolve(classes);
@@ -755,11 +716,10 @@ namespace kscript
         const std::filesystem::path folder = PackageDirectory() / "scripts";
         std::error_code ignored;
         if (!std::filesystem::is_directory(folder, ignored)) return { std::format("the engine's package is not at {}", folder.generic_string()) };
-        // In C# and in Kotlin alike, for the scripts of either: the same types, by the C# files.
         // Every file's classes at once: a Camera's kinds are in a file of their own.
         std::vector<std::filesystem::path> files;
         for (const auto& entry : std::filesystem::directory_iterator(folder, ignored))
-            if (entry.path().extension() == ".cs") files.push_back(entry.path());
+            if (entry.path().extension() == ".kt") files.push_back(entry.path());
         std::ranges::sort(files);
         std::vector<Class> classes;
         std::vector<std::string> unread;
@@ -767,7 +727,7 @@ namespace kscript
             std::ifstream in(file, std::ios::binary);
             if (!in) { unread.push_back(std::format("{} could not be read", file.generic_string())); continue; }
             const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            auto found = Classes(source, false, file.filename().generic_string(), file.generic_string());
+            auto found = Classes(source, file.filename().generic_string(), file.generic_string());
             classes.insert(classes.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
         }
         Declarations found = Resolve(classes);

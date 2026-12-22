@@ -1,7 +1,6 @@
 // The Koral Engine editor: `koral-editor [project folder] [--frames N] [--no-vsync] [--validate] [--api dx12] [--arrange]`. With no project it opens the one
 // this user said to start with (Project, Open at startup), or else the engine's own: Forward+, made with nodes (forward-plus, in the projects folder).
-// A project's scripts — in C# or in Kotlin, as the project says — are run inside this program: .NET or a JVM is started
-// in it the first time a project needs one, and the scripts are compiled and run on the scene that is open (khost).
+// A project's scripts are run inside this program: a JVM is started in it the first time a project needs one, and the scripts are compiled and run on the scene that is open (khost).
 // --arrange puts every page of the project's scene in order, as the Graph menu's Arrange every page does, saves the
 // scene and exits: a graph a script wrote, laid out as the editor would.
 

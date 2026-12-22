@@ -1,14 +1,13 @@
 # A first project
 
 From an empty folder to a lit scene with a turning sphere, then a pass of your own that draws into an image the scene
-shows. Kotlin here; C# is the same, a choice when the project is made.
+shows.
 
 ## Make the project
 
 Run `koral-editor`. **File, New project** asks for:
 
 - its **name**,
-- the **language** of its scripts — C# or Kotlin — which is the project's from then on,
 - whether it is a **project** or a **module** (a module is imported by projects: its scripts, shaders and objects become
   theirs),
 - the **folder** it is made in, and the **modules** it imports.

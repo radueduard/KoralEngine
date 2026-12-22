@@ -39,10 +39,10 @@ namespace keditor
 
     /**
      * @brief Gives a project what an editor of code needs to know it — Visual Studio Code, by what it reads: where a
-     *        shader's `import` is looked for, which extensions its files want, and for C# scripts a project file
-     *        naming the engine's own assemblies, so that a script is written with the engine's names offered and
-     *        checked. What says where this
-     *        machine's engine is is written again each time; the rest only where there is none. What was written.
+     *        shader's `import` is looked for, which extensions its files want, and for its scripts a Gradle build
+     *        naming the engine's own libraries, so that a script is written with the engine's names offered and checked.
+     *        What says where this machine's engine is is written again each time; the rest only where there is none. What
+     *        was written.
      */
     std::vector<std::string> WriteEditorSetup(const std::filesystem::path& project, const std::string& name);
 

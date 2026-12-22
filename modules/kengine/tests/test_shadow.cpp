@@ -1,7 +1,7 @@
 // E6's gate, on the engine's own side: shadow mapping, with the scripts written as C functions. A script moves the
 // light; a graphics script turns it into the camera the shadow pass draws from; and the picture shows the shadow
-// where it should fall, and following the light. The project it makes is saved for the C# and Kotlin tests, which
-// run the same scene with the scripts written in their languages.
+// where it should fall, and following the light. The project it makes is saved for the Kotlin tests, which run
+// the same scene with the scripts written in Kotlin.
 
 #include <gtest/gtest.h>
 

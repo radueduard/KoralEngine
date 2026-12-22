@@ -1,5 +1,5 @@
 # What builds and is tested without a GPU or the Koral framework: kecs, kasset and kscript. Configured without a Koral
-# SDK, the engine builds those alone (see CMakeLists.txt). The rest — kgraph, keditor, kengine, the C# and Kotlin layers —
+# SDK, the engine builds those alone (see CMakeLists.txt). The rest — kgraph, keditor, kengine, the Kotlin layer —
 # needs a staged Koral SDK and a Vulkan device, and is tested on a machine that has them (ctest -j 8, README.md).
 name: CI
 

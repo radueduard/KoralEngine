@@ -1,5 +1,5 @@
-// A script's component, read from its source without running it: the public fields of a C# or Kotlin script, laid
-// out as its host lays them out, starting as they are initialised. And the engine's own package, read the same way.
+// A script's component, read from its source without running it: the public vars of a Kotlin script, laid out
+// as its host lays them out, starting as they are initialised. And the engine's own package, read the same way.
 
 #include <gtest/gtest.h>
 
@@ -32,38 +32,41 @@ namespace {
     }
 
     constexpr const char* Lamp = R"(
-        using Koral;
+        import koral.Vec3
+        import koral.engine.*
         // A lamp: what it is, and a little of what it does.
-        [ScriptName("Lamp")]
-        public sealed class LampScript : Script
-        {
-            public Vec3 Color = new(1f, 0.5f, 0.25f);
-            public float Range = 5f;        /* how far: { not a brace } */
-            public bool On = true;
-            public int Count;
-            public double Exact = 2.5;
-            private float _flicker = 3f;     // the object's own
-            public float Doubled => Range * 2f;
-            public static float Shared = 1f;
-            public object Label = null;       // a type no script keeps... were it a field the host kept
-            protected override void Update(float delta) { _flicker += delta; }
+        @ScriptName("Lamp")
+        class LampScript : Script() {
+            var color = Vec3(1f, 0.5f,
+                             0.25f)
+            var range: Float = 5f        /* how far: { not a brace } */
+            var on = true
+            var count = 0
+            var exact = 2.5
+            private var flicker = 3f     // the object's own
+            val fixed = 1f
+            val doubled get() = range * 2f
+            var label: Any? = null       // a type no script keeps
+            override fun update(delta: Float) { flicker += delta }
         }
-        public abstract class Base : Script { public float X; }
-        public sealed class Other { public float Y; }
+        abstract class Base : Script() { var x = 0f }
+        class Other { var y = 0f }
     )";
 }
 
-// Each public field, where the C# host puts it, starting as written; what is no field, and what is no script, is not.
-TEST(Declarations, ACSharpScriptsFieldsAreItsComponent) {
+// Each public var, where the host puts it, typed as written or as what it starts as, and starting so; what is private,
+// what is a val or a function, and what is no script, is not.
+TEST(Declarations, AScriptsPropertiesAreItsComponent) {
     std::string source = Lamp;
-    source.erase(source.find("            public object Label"), std::string_view("            public object Label = null;       // a type no script keeps... were it a field the host kept\n").size());
-    const auto found = kscript::Declare(source, false, "Lamp.cs");
+    const std::string_view label = "            var label: Any? = null       // a type no script keeps\n";
+    source.erase(source.find(label), label.size());
+    const auto found = kscript::Declare(source, "Lamp.kt");
     for (const auto& problem : found.problems) ADD_FAILURE() << problem;
     ASSERT_EQ(found.types.size(), 1u) << "the abstract one and the one that is no script are not";
     const auto& lamp = found.types.front();
     EXPECT_EQ(lamp.name, "Lamp") << "named by its ScriptName";
     ASSERT_EQ(lamp.fields.size(), 5u);
-    const char* names[] { "Color", "Range", "On", "Count", "Exact" };
+    const char* names[] { "color", "range", "on", "count", "exact" };
     const char* types[] { "vec3", "f32", "bool", "i32", "f64" };
     const std::size_t offsets[] { 0, 12, 16, 20, 24 };
     for (std::size_t i = 0; i < 5; ++i) {
@@ -73,21 +76,33 @@ TEST(Declarations, ACSharpScriptsFieldsAreItsComponent) {
     }
     EXPECT_EQ(lamp.size, 32u);
     EXPECT_EQ(lamp.alignment, 8u);
-    EXPECT_FLOAT_EQ(FloatAt(lamp, "Color", 1), 0.5f);
-    EXPECT_FLOAT_EQ(FloatAt(lamp, "Range"), 5.f);
-    EXPECT_EQ(lamp.initial[16], std::byte { 1 }) << "On";
+    EXPECT_FLOAT_EQ(FloatAt(lamp, "color", 1), 0.5f);
+    EXPECT_FLOAT_EQ(FloatAt(lamp, "color", 2), 0.25f) << "a vector made over two lines";
+    EXPECT_FLOAT_EQ(FloatAt(lamp, "range"), 5.f);
+    EXPECT_EQ(lamp.initial[16], std::byte { 1 }) << "on";
     double exact = 0.0;
     std::memcpy(&exact, lamp.initial.data() + 24, 8);
     EXPECT_EQ(exact, 2.5);
 
-    // A field of a type no script can keep: the type is not declared, and that is said.
-    const auto bad = kscript::Declare(Lamp, false, "Lamp.cs");
+    // A property of a type no script can keep: the type is not declared, and that is said.
+    const auto bad = kscript::Declare(Lamp, "Lamp.kt");
     EXPECT_TRUE(bad.types.empty());
     ASSERT_FALSE(bad.problems.empty());
-    EXPECT_NE(bad.problems.front().find("Lamp.cs: Lamp.Label is a object"), std::string::npos) << bad.problems.front();
+    EXPECT_NE(bad.problems.front().find("Lamp.kt: Lamp.label is a Any?"), std::string::npos) << bad.problems.front();
+
+    const auto unclear = kscript::Declare("class A : Script() { var at = Vec3.Zero\n var speed = 2f }");
+    ASSERT_EQ(unclear.types.size(), 1u) << "a type it can tell is declared, with a field it cannot start at zero";
+    ASSERT_EQ(unclear.problems.size(), 1u);
+    EXPECT_NE(unclear.problems.front().find("A.at starts as 'Vec3.Zero'"), std::string::npos) << unclear.problems.front();
+    EXPECT_EQ(unclear.types.front().fields[0].type, "vec3") << "a type's constant is of that type, though its value is not read";
+
+    // An entity said to start as none is one, and starts as none: nothing to note.
+    const auto entity = kscript::Declare("class Joint : Script() { var other = Entity.Null\n var kind = 0 }");
+    ASSERT_EQ(entity.types.size(), 1u);
+    EXPECT_TRUE(entity.problems.empty()) << entity.problems.front();
+    EXPECT_EQ(entity.types.front().fields[0].type, "entity");
 }
 
-// Kotlin's public vars, typed as written or as what they start as; private ones, vals and functions are not.
 // A class with no body before a script is passed by. It was taken for the script, with the script's properties, under
 // its own name: `Particle` was offered to entities and `Simulator`, which is what runs, was not known.
 TEST(Declarations, AClassWithNoBodyIsNotTheScriptAfterIt) {
@@ -108,7 +123,7 @@ TEST(Declarations, AClassWithNoBodyIsNotTheScriptAfterIt) {
             var extent = Vec2(1f)
             override fun update(delta: Float) {}
         }
-    )", true);
+    )");
     for (const auto& problem : found.problems) ADD_FAILURE() << problem;
     ASSERT_EQ(found.types.size(), 1u);
     EXPECT_EQ(found.types.front().name, "Simulator");
@@ -116,54 +131,9 @@ TEST(Declarations, AClassWithNoBodyIsNotTheScriptAfterIt) {
     EXPECT_FLOAT_EQ(FloatAt(found.types.front(), "extent", 0), 1.f) << "one number for a vector is each of its numbers";
     EXPECT_FLOAT_EQ(FloatAt(found.types.front(), "extent", 1), 1.f);
 
-    const auto named = kscript::Declare("class Holder(val kind: Any = Particle::class) : Script() { var x = 1f }", true);
+    const auto named = kscript::Declare("class Holder(val kind: Any = Particle::class) : Script() { var x = 1f }");
     ASSERT_EQ(named.types.size(), 1u) << "`::class` starts no class";
     EXPECT_EQ(named.types.front().name, "Holder");
-}
-
-TEST(Declarations, AKotlinScriptsPropertiesAreItsComponent) {
-    const auto found = kscript::Declare(R"(
-        import koral.Vec3
-        import koral.engine.Script
-
-        class Lamp : Script() {
-            var color = Vec3(1f, 0.5f,
-                             0.25f)
-            var range: Float = 5f
-            var on = true
-            var count = 3
-            private var flicker = 0f
-            val fixed = 1f
-            override fun update(delta: Float) {
-                flicker += delta
-            }
-        }
-        abstract class Base : Script() { var x = 0f }
-    )", true);
-    for (const auto& problem : found.problems) ADD_FAILURE() << problem;
-    ASSERT_EQ(found.types.size(), 1u);
-    const auto& lamp = found.types.front();
-    ASSERT_EQ(lamp.fields.size(), 4u);
-    EXPECT_EQ(lamp.fields[0].type, "vec3");
-    EXPECT_EQ(lamp.fields[2].type, "bool");
-    EXPECT_EQ(lamp.fields[3].type, "i32");
-    EXPECT_EQ(lamp.fields[3].offset, 20u);
-    EXPECT_FLOAT_EQ(FloatAt(lamp, "color", 2), 0.25f) << "a vector made over two lines";
-    std::int32_t count = 0;
-    std::memcpy(&count, lamp.initial.data() + 20, 4);
-    EXPECT_EQ(count, 3);
-
-    const auto unclear = kscript::Declare("class A : Script() { var at = Vec3.Zero\n var speed = 2f }", true);
-    ASSERT_EQ(unclear.types.size(), 1u) << "a type it can tell is declared, with a field it cannot start at zero";
-    ASSERT_EQ(unclear.problems.size(), 1u);
-    EXPECT_NE(unclear.problems.front().find("A.at starts as 'Vec3.Zero'"), std::string::npos) << unclear.problems.front();
-    EXPECT_EQ(unclear.types.front().fields[0].type, "vec3") << "a type's constant is of that type, though its value is not read";
-
-    // An entity said to start as none is one, and starts as none: nothing to note.
-    const auto entity = kscript::Declare("class Joint : Script() { var other = Entity.Null\n var kind = 0 }", true);
-    ASSERT_EQ(entity.types.size(), 1u);
-    EXPECT_TRUE(entity.problems.empty()) << entity.problems.front();
-    EXPECT_EQ(entity.types.front().fields[0].type, "entity");
 }
 
 // Declared, a component is data: it starts as its source says, nothing is called on it, and it is not a script that
@@ -171,7 +141,7 @@ TEST(Declarations, AKotlinScriptsPropertiesAreItsComponent) {
 TEST(Declarations, ADeclaredComponentStartsAsWrittenAndIsTheScriptsLater) {
     kecs::World world;
     kscript::Scripts scripts(world);
-    auto declared = kscript::Declare("public sealed class Lamp : Script { public float Range = 5f; public float Speed; }", false);
+    auto declared = kscript::Declare("class Lamp : Script() { var range = 5f\n var speed = 0f }");
     ASSERT_EQ(declared.types.size(), 1u);
     const kecs::ComponentId id = scripts.Declare(declared.types.front());
     ASSERT_NE(id, kecs::NoComponent);
@@ -187,7 +157,7 @@ TEST(Declarations, ADeclaredComponentStartsAsWrittenAndIsTheScriptsLater) {
     hosted.name = "Lamp";
     hosted.size = 8;
     hosted.alignment = 4;
-    hosted.fields = { { "Range", "f32", 0, 4 }, { "Speed", "f32", 4, 4 } };
+    hosted.fields = { { "range", "f32", 0, 4 }, { "speed", "f32", 4, 4 } };
     int updates = 0;
     hosted.callbacks.user = &updates;
     hosted.callbacks.update = [](void* user, kecs::Entity, void*, float) { ++*static_cast<int*>(user); };
@@ -205,52 +175,30 @@ TEST(Declarations, ADeclaredComponentStartsAsWrittenAndIsTheScriptsLater) {
     EXPECT_TRUE(scripts.Registered("Lamp"));
 }
 
-// The engine's package: the same components in C# and in Kotlin, declared into any world.
-TEST(Declarations, ThePackageIsTheSameInEitherLanguage) {
+// The engine's package: a scene's cameras, lights and sky, declared into any world.
+TEST(Declarations, ThePackageIsDeclaredIntoAnyWorld) {
     const auto folder = kscript::PackageDirectory() / "scripts";
     ASSERT_TRUE(std::filesystem::is_directory(folder)) << folder;
-    // Each language's files together, as a host compiles them: a camera's kind is in a file of its own.
-    const auto declared = [&](const char* ending) {
-        const auto copy = std::filesystem::temp_directory_path() / std::format("koral-package-{}", ending + 1);
-        std::filesystem::remove_all(copy);
-        std::filesystem::create_directories(copy);
-        for (const auto& entry : std::filesystem::directory_iterator(folder))
-            if (entry.path().extension() == ending) std::filesystem::copy_file(entry.path(), copy / entry.path().filename());
-        return kscript::DeclareFiles(copy);
-    };
-    const auto csharp = declared(".cs"), kotlin = declared(".kt");
-    for (const auto& problem : csharp.problems) ADD_FAILURE() << problem;
-    for (const auto& problem : kotlin.problems) ADD_FAILURE() << problem;
-    const auto find = [](const kscript::Declarations& in, const std::string_view name) -> const kscript::ScriptType* {
-        for (const auto& type : in.types) if (type.name == name) return &type;
+    const auto package = kscript::DeclareFiles(folder);
+    for (const auto& problem : package.problems) ADD_FAILURE() << problem;
+    const auto find = [&](const std::string_view name) -> const kscript::ScriptType* {
+        for (const auto& type : package.types) if (type.name == name) return &type;
         return nullptr;
     };
     for (const char* name : { "Camera", "PerspectiveCamera", "OrthographicCamera", "Light", "LocalLight", "DirectionalLight", "PointLight", "SpotLight", "Sky", "Instancer" }) {
-        const kscript::ScriptType* a = find(csharp, name);
-        const kscript::ScriptType* b = find(kotlin, name);
-        ASSERT_NE(a, nullptr) << name << " in C#";
-        ASSERT_NE(b, nullptr) << name << " in Kotlin";
-        EXPECT_TRUE(a->data && b->data) << name << " is Data";
-        EXPECT_EQ(a->abstract, b->abstract) << name;
-        EXPECT_EQ(a->kinds, b->kinds) << name;
-        EXPECT_EQ(a->size, b->size) << name;
-        EXPECT_EQ(a->initial, b->initial) << name << " starts the same in both";
-        ASSERT_EQ(a->fields.size(), b->fields.size()) << name;
-        for (std::size_t i = 0; i < a->fields.size(); ++i) {
-            EXPECT_TRUE(a->fields[i].SameAs(b->fields[i])) << name << "." << a->fields[i].name;
-            EXPECT_EQ(a->fields[i].offset, b->fields[i].offset);
-        }
+        ASSERT_NE(find(name), nullptr) << name;
+        EXPECT_TRUE(find(name)->data) << name << " is Data";
     }
     // The kinds, and what is one of each: nearest first.
-    EXPECT_TRUE(find(csharp, "Camera")->abstract);
-    EXPECT_TRUE(find(csharp, "LocalLight")->abstract);
-    EXPECT_FALSE(find(csharp, "PerspectiveCamera")->abstract);
-    EXPECT_EQ(find(csharp, "PerspectiveCamera")->kinds, std::vector<std::string> { "Camera" });
-    EXPECT_EQ(find(csharp, "SpotLight")->kinds, (std::vector<std::string> { "LocalLight", "Light" }));
-    EXPECT_TRUE(find(csharp, "Sky")->kinds.empty());
+    EXPECT_TRUE(find("Camera")->abstract);
+    EXPECT_TRUE(find("LocalLight")->abstract);
+    EXPECT_FALSE(find("PerspectiveCamera")->abstract);
+    EXPECT_EQ(find("PerspectiveCamera")->kinds, std::vector<std::string> { "Camera" });
+    EXPECT_EQ(find("SpotLight")->kinds, (std::vector<std::string> { "LocalLight", "Light" }));
+    EXPECT_TRUE(find("Sky")->kinds.empty());
     // A kind's fields are at the front of each of it, in the same places.
-    const auto& spot = *find(csharp, "SpotLight");
-    const auto& local = *find(csharp, "LocalLight");
+    const auto& spot = *find("SpotLight");
+    const auto& local = *find("LocalLight");
     ASSERT_GE(spot.fields.size(), local.fields.size());
     for (std::size_t i = 0; i < local.fields.size(); ++i) {
         EXPECT_TRUE(spot.fields[i].SameAs(local.fields[i])) << local.fields[i].name;
@@ -288,29 +236,25 @@ TEST(Declarations, ThePackageIsTheSameInEitherLanguage) {
 
 // Data: fields and nothing else, its bases' first. An abstract one is a kind; one that takes a piece is said and passed by.
 TEST(Declarations, DataIsFieldsItsBasesFirstAndAbstractDataIsAKind) {
-    const auto csharp = kscript::Declare(R"(
-        public abstract class Reading : Data
-        {
-            public float value = 2f;
+    const auto found = kscript::Declare(R"(
+        abstract class Reading : Data() {
+            var value = 2f
         }
-        public sealed class Temperature : Reading
-        {
-            public Vec3 where = new(1f, 2f, 3f);
+        class Temperature : Reading() {
+            var where = Vec3(1f, 2f, 3f)
         }
-        public sealed class Ticking : Data, PerFrame
-        {
-            public float rate = 1f;
-            public void Update(float delta) { }
+        class Ticking : Data(), PerFrame {
+            var rate = 1f
+            override fun update(delta: Float) {}
         }
-        public abstract class Mover : Setup { public float speed = 4f; }
-        public sealed class Runner : Mover, PerFrame
-        {
-            public float stride = 1f;
-            public void Update(float delta) { }
+        abstract class Mover : Setup() { var speed = 4f }
+        class Runner : Mover(), PerFrame {
+            var stride = 1f
+            override fun update(delta: Float) {}
         }
-    )", false, "Readings.cs");
+    )", "Readings.kt");
     const auto find = [&](const std::string_view name) -> const kscript::ScriptType* {
-        for (const auto& type : csharp.types) if (type.name == name) return &type;
+        for (const auto& type : found.types) if (type.name == name) return &type;
         return nullptr;
     };
     const kscript::ScriptType* reading = find("Reading");
@@ -326,7 +270,7 @@ TEST(Declarations, DataIsFieldsItsBasesFirstAndAbstractDataIsAKind) {
     EXPECT_EQ(temperature->fields[1].name, "where");
     EXPECT_EQ(temperature->fields[1].offset, 4u);
     EXPECT_EQ(find("Ticking"), nullptr) << "Data takes no pieces";
-    EXPECT_TRUE(std::ranges::any_of(csharp.problems, [](const std::string& p) { return p.find("Ticking") != std::string::npos; }));
+    EXPECT_TRUE(std::ranges::any_of(found.problems, [](const std::string& p) { return p.find("Ticking") != std::string::npos; }));
     // A script's abstract base is no script, but its fields are the script's, first — as a host lays them out.
     EXPECT_EQ(find("Mover"), nullptr);
     const kscript::ScriptType* runner = find("Runner");
@@ -337,24 +281,10 @@ TEST(Declarations, DataIsFieldsItsBasesFirstAndAbstractDataIsAKind) {
     EXPECT_EQ(runner->fields[0].name, "speed");
     EXPECT_EQ(runner->pieces, std::vector<std::string> { "PerFrame" });
 
-    // In Kotlin alike.
-    const auto kotlin = kscript::Declare(R"(
-        abstract class Reading : Data() {
-            var value = 2f
-        }
-        class Temperature : Reading() {
-            var where = Vec3(1f, 2f, 3f)
-        }
-    )", true, "Readings.kt");
-    ASSERT_EQ(kotlin.types.size(), 2u);
-    EXPECT_EQ(kotlin.types[1].fields.size(), 2u);
-    EXPECT_EQ(kotlin.types[1].kinds, std::vector<std::string> { "Reading" });
-    EXPECT_EQ(kotlin.types[1].initial, temperature->initial);
-
     // Declared, the kind finds what is one of it, and nothing has it itself.
     kecs::World world;
     kscript::Scripts scripts(world);
-    for (const auto& type : csharp.types) ASSERT_NE(scripts.Declare(type), kecs::NoComponent) << type.name;
+    for (const auto& type : found.types) ASSERT_NE(scripts.Declare(type), kecs::NoComponent) << type.name;
     const kecs::Entity e = world.Create();
     ASSERT_TRUE(world.Add(e, world.Find("Temperature")));
     EXPECT_TRUE(world.Has(e, world.Find("Reading")));
@@ -364,11 +294,11 @@ TEST(Declarations, DataIsFieldsItsBasesFirstAndAbstractDataIsAKind) {
     EXPECT_FALSE(error.empty());
 }
 
-// A PassScript is read as one: its @NodeInput / [NodeInput] members of Koral's resources are inputs of its node, and
+// A PassScript is read as one: its @NodeInput members of Koral's resources are inputs of its node, and
 // whether it writes them; its @NodeOutput members outputs; its @NodeInput values its settings. What is unmarked is its
 // own — a pipeline, a descriptor set, a count — and no port. No component.
 TEST(Declarations, APassScriptsMarkedMembersAreItsPorts) {
-    const auto kotlin = kscript::Declare(R"(
+    const auto found = kscript::Declare(R"(
         import koral.*
         import koral.engine.*
         class Blur : PassScript() {
@@ -381,10 +311,10 @@ TEST(Declarations, APassScriptsMarkedMembersAreItsPorts) {
             override fun initialize() {}
             override fun record(commands: CommandBuffer) {}
         }
-    )", true);
-    for (const auto& problem : kotlin.problems) ADD_FAILURE() << problem;
-    ASSERT_EQ(kotlin.types.size(), 1u);
-    const auto& blur = kotlin.types[0];
+    )");
+    for (const auto& problem : found.problems) ADD_FAILURE() << problem;
+    ASSERT_EQ(found.types.size(), 1u);
+    const auto& blur = found.types[0];
     EXPECT_TRUE(blur.recordsPass);
     EXPECT_FALSE(blur.makesResources);
     ASSERT_EQ(blur.fields.size(), 1u) << "its marked value; not what is its own";
@@ -398,172 +328,104 @@ TEST(Declarations, APassScriptsMarkedMembersAreItsPorts) {
     EXPECT_TRUE(blur.resources[1].writes);
     EXPECT_EQ(blur.resources[2].name, "blurred");
     EXPECT_TRUE(blur.resources[2].output);
-
-    const auto csharp = kscript::Declare(R"(
-        public sealed class Blur : PassScript
-        {
-            [NodeInput] public int Radius = 4;
-            [NodeInput(Writes = true)] public Buffer? Counts;
-            [NodeOutput] public Image? Blurred;
-            private ComputePipeline? _pipeline;
-            protected override void Record(CommandBuffer commands) { }
-        }
-    )", false);
-    for (const auto& problem : csharp.problems) ADD_FAILURE() << problem;
-    ASSERT_EQ(csharp.types.size(), 1u);
-    EXPECT_TRUE(csharp.types[0].recordsPass);
-    ASSERT_EQ(csharp.types[0].fields.size(), 1u);
-    EXPECT_EQ(csharp.types[0].fields[0].name, "Radius");
-    ASSERT_EQ(csharp.types[0].resources.size(), 2u);
-    EXPECT_TRUE(csharp.types[0].resources[0].writes);
-    EXPECT_TRUE(csharp.types[0].resources[1].output);
-    EXPECT_EQ(csharp.types[0].resources[1].kind, "Image");
 }
 
 // A ResourceScript is read as one: what it makes — each field of a resource type, with what its initialiser makes it
 // with — and its other fields as settings. No component.
 TEST(Declarations, AResourceScriptMakesWhatItDeclares) {
-    const auto csharp = kscript::Declare(R"(
-        public sealed class Terrain : ResourceScript
-        {
-            public int Seed = 7;
-            public float Scale = 4;
-            public Image Height = new(format: "eR32_SFLOAT", width: 256, height: 128, usage: "eSampled | eStorage");
-            public readonly ImageView HeightView = new(image: nameof(Height));
-            public Buffer Table = new Buffer(instanceCount: 64, usage: ["eStorage"], isPerFrame: false);
-            public Sampler Smooth = new(minFilter: Filter.eLinear, maxAnisotropy: 4f);
-            public Image Plain;
-            protected override void Init() { }
+    const auto found = kscript::Declare(R"(
+        import koral.engine.ResourceScript
+        class Terrain : ResourceScript() {
+            var seed = 7
+            var scale = 4f
+            val height = Image(format = "eR32_SFLOAT", width = 256, height = 128, usage = "eSampled | eStorage")
+            val heightView = ImageView(image = ::height.name)
+            val table = ResourceScript.Buffer(instanceCount = 64,
+                                              usage = listOf("eStorage"), isPerFrame = false)
+            val smooth = Sampler(minFilter = Filter.eLinear, maxAnisotropy = 4f)
+            val plain = Image()
+            override fun init() {}
         }
-        public sealed class Spin : Script { public float Speed; }
-    )", false);
-    for (const auto& problem : csharp.problems) ADD_FAILURE() << problem;
-    ASSERT_EQ(csharp.types.size(), 2u);
-    const auto& terrain = csharp.types[0];
+        class Spin : Script() { var speed = 0f }
+    )");
+    for (const auto& problem : found.problems) ADD_FAILURE() << problem;
+    ASSERT_EQ(found.types.size(), 2u);
+    const auto& terrain = found.types[0];
     EXPECT_TRUE(terrain.makesResources);
     ASSERT_EQ(terrain.fields.size(), 2u) << "its settings, and none of what it makes";
-    EXPECT_EQ(terrain.fields[0].name, "Seed");
+    EXPECT_EQ(terrain.fields[0].name, "seed");
     std::int32_t seed = 0;
     ASSERT_GE(terrain.initial.size(), 4u);
     std::memcpy(&seed, terrain.initial.data(), 4);
     EXPECT_EQ(seed, 7) << "what it starts as, as a Script node's input is when not given";
     ASSERT_EQ(terrain.resources.size(), 5u);
     using Settings = std::vector<std::pair<std::string, std::string>>;
-    EXPECT_EQ(terrain.resources[0].name, "Height");
+    EXPECT_EQ(terrain.resources[0].name, "height");
     EXPECT_EQ(terrain.resources[0].kind, "Image");
     EXPECT_EQ(terrain.resources[0].settings, (Settings { { "format", "\"eR32_SFLOAT\"" }, { "extent.x", "256" }, { "extent.y", "128" },
                                                          { "usage", "[\"eSampled\", \"eStorage\"]" } })) << "its width and height, its extent's";
     EXPECT_EQ(terrain.resources[1].kind, "ImageView");
-    EXPECT_EQ(terrain.resources[1].settings, (Settings { { "image", "\"Height\"" } })) << "another of the script's, by name";
-    EXPECT_EQ(terrain.resources[2].settings, (Settings { { "instanceCount", "64" }, { "usage", "[\"eStorage\"]" }, { "isPerFrame", "false" } }));
+    EXPECT_EQ(terrain.resources[1].settings, (Settings { { "image", "\"height\"" } })) << "another of the script's, by name";
+    EXPECT_EQ(terrain.resources[2].settings, (Settings { { "instanceCount", "64" }, { "usage", "[\"eStorage\"]" }, { "isPerFrame", "false" } })) << "over two lines";
     EXPECT_EQ(terrain.resources[3].settings, (Settings { { "minFilter", "\"eLinear\"" }, { "maxAnisotropy", "4" } })) << "an enumeration's value, by its name";
     EXPECT_TRUE(terrain.resources[4].settings.empty()) << "one given nothing: as its node type starts";
-    EXPECT_FALSE(csharp.types[1].makesResources) << "a script of entities makes nothing";
-
-    const auto kotlin = kscript::Declare(R"(
-        import koral.engine.ResourceScript
-        class Terrain : ResourceScript() {
-            var seed = 7
-            val height = Image(format = "eR32_SFLOAT", width = 256, height = 256)
-            val heightView = ImageView(image = ::height.name)
-            val table = ResourceScript.Buffer(instanceCount = 8,
-                                              usage = listOf("eStorage"))
-            override fun init() {}
-        }
-    )", true);
-    for (const auto& problem : kotlin.problems) ADD_FAILURE() << problem;
-    ASSERT_EQ(kotlin.types.size(), 1u);
-    EXPECT_TRUE(kotlin.types[0].makesResources);
-    ASSERT_EQ(kotlin.types[0].fields.size(), 1u);
-    EXPECT_EQ(kotlin.types[0].fields.front().name, "seed");
-    ASSERT_EQ(kotlin.types[0].resources.size(), 3u);
-    EXPECT_EQ(kotlin.types[0].resources[1].settings, (Settings { { "image", "\"height\"" } }));
-    EXPECT_EQ(kotlin.types[0].resources[2].kind, "Buffer");
-    EXPECT_EQ(kotlin.types[0].resources[2].settings, (Settings { { "instanceCount", "8" }, { "usage", "[\"eStorage\"]" } })) << "over two lines";
+    EXPECT_FALSE(found.types[1].makesResources) << "a script of entities makes nothing";
 
     // What is not understood without running it is said, and left as the node type starts it.
-    const auto unclear = kscript::Declare("public sealed class A : ResourceScript { public Image Big = new(width: Size * 2, 16); }", false);
+    const auto unclear = kscript::Declare("class A : ResourceScript() { val big = Image(width = size * 2, 16) }");
     ASSERT_EQ(unclear.types.size(), 1u);
     ASSERT_EQ(unclear.problems.size(), 2u);
-    EXPECT_NE(unclear.problems[0].find("A.Big's width is 'Size * 2'"), std::string::npos) << unclear.problems[0];
+    EXPECT_NE(unclear.problems[0].find("A.big's width is 'size * 2'"), std::string::npos) << unclear.problems[0];
     EXPECT_NE(unclear.problems[1].find("given by name"), std::string::npos) << unclear.problems[1];
     EXPECT_TRUE(unclear.types[0].resources[0].settings.empty());
 }
 
-// A class of conditions is no component: its [Condition(N)] functions, by name, for an editor to list it among the scripts.
+// A class of conditions is no component: its @Condition(N) functions, by name, for an editor to list it among the scripts.
 TEST(Declarations, AConditionsClassIsItsFunctions) {
-    const auto csharp = kscript::Declare(R"(
-        public sealed class MeshTests : Conditions
-        {
-            [Condition(1)]
-            public static bool HasNormals(EntityMesh mesh) => mesh.Layout.Has("NORMAL");
-            [Condition(2)] public static bool Bright(EntityMesh mesh, Glow glow, float least = 2f) => glow.Power >= least;
-            public static bool Helper(int x) => x > 0;
-        }
-    )", false);
-    for (const auto& problem : csharp.problems) ADD_FAILURE() << problem;
-    EXPECT_TRUE(csharp.types.empty()) << "no component";
-    ASSERT_EQ(csharp.conditions.size(), 1u);
-    EXPECT_EQ(csharp.conditions[0].name, "MeshTests");
-    EXPECT_EQ(csharp.conditions[0].functions, (std::vector<std::string> { "HasNormals", "Bright" })) << "only those marked";
-
-    const auto kotlin = kscript::Declare(R"(
+    const auto found = kscript::Declare(R"(
         class MeshTests : Conditions() {
             companion object {
                 @Condition(1) @JvmStatic
                 fun hasNormals(mesh: EntityMesh): Boolean = mesh.layout.has("NORMAL")
+                @Condition(2) @JvmStatic fun bright(mesh: EntityMesh, glow: Glow, least: Float): Boolean = glow.power >= least
+                fun helper(x: Int): Boolean = x > 0
             }
         }
-    )", true);
-    for (const auto& problem : kotlin.problems) ADD_FAILURE() << problem;
-    ASSERT_EQ(kotlin.conditions.size(), 1u);
-    EXPECT_EQ(kotlin.conditions[0].functions, (std::vector<std::string> { "hasNormals" }));
+    )");
+    for (const auto& problem : found.problems) ADD_FAILURE() << problem;
+    EXPECT_TRUE(found.types.empty()) << "no component";
+    ASSERT_EQ(found.conditions.size(), 1u);
+    EXPECT_EQ(found.conditions[0].name, "MeshTests");
+    EXPECT_EQ(found.conditions[0].functions, (std::vector<std::string> { "hasNormals", "bright" })) << "only those marked";
 }
 
-// What a field is kept within, as its source says — `[Range(1, 179)]`, `[Min(0)]`, or Kotlin's `@Range`, `@Min`, on its
-// line or the one before — is the component's, for an editor; and stays so once the host registers it.
-TEST(Declarations, AFieldsRangeIsWhatItsAttributeSays) {
-    const auto csharp = kscript::Declare(R"(
-        public sealed class Lens : Script
-        {
-            [Shown, Range(1, 179)] public float FieldOfView = 60f;
-            [Min(0.001f), Logarithmic] public float Near = 0.1f;
-            [Min(-1.5e1)]
-            public float Far = 100f;
-            public float Free;
-        }
-    )", false);
-    for (const auto& problem : csharp.problems) ADD_FAILURE() << problem;
-    ASSERT_EQ(csharp.types.size(), 1u);
-    const auto& lens = csharp.types.front();
-    EXPECT_EQ(Field(lens, "FieldOfView")->min, 1.f);
-    EXPECT_EQ(Field(lens, "FieldOfView")->max, 179.f);
-    EXPECT_FLOAT_EQ(Field(lens, "Near")->min, 0.001f);
-    EXPECT_FALSE(std::isfinite(Field(lens, "Near")->max));
-    EXPECT_TRUE(Field(lens, "Near")->logarithmic) << "dragged by so much of it";
-    EXPECT_FALSE(Field(lens, "FieldOfView")->logarithmic);
-    EXPECT_TRUE(Field(lens, "FieldOfView")->shown) << "among the few shown of it, taken apart";
-    EXPECT_FALSE(Field(lens, "Near")->shown);
-    EXPECT_EQ(Field(lens, "Far")->min, -15.f) << "an attribute on the line before";
-    EXPECT_FALSE(std::isfinite(Field(lens, "Free")->min));
-
-    const auto kotlin = kscript::Declare(R"(
+// What a field is kept within, as its source says — `@Range(1f, 179f)`, `@Min(0f)`, on its line or the one before — is the
+// component's, for an editor; and stays so once the host registers it.
+TEST(Declarations, AFieldsRangeIsWhatItsAnnotationSays) {
+    const auto found = kscript::Declare(R"(
         class Lens : Script() {
-            @Range(1f, 179f) var fieldOfView = 60f
-            @Shown @Min(0f)
+            @Shown @Range(1f, 179f) var fieldOfView = 60f
+            @Min(0.001f)
             @Logarithmic
             var near = 0.1f
+            @Min(-1.5e1f)
             var far = 100f
+            var free = 0f
         }
-    )", true);
-    for (const auto& problem : kotlin.problems) ADD_FAILURE() << problem;
-    ASSERT_EQ(kotlin.types.size(), 1u);
-    EXPECT_EQ(Field(kotlin.types[0], "fieldOfView")->max, 179.f);
-    EXPECT_EQ(Field(kotlin.types[0], "near")->min, 0.f) << "an annotation on a line of its own";
-    EXPECT_TRUE(Field(kotlin.types[0], "near")->logarithmic) << "and two";
-    EXPECT_TRUE(Field(kotlin.types[0], "near")->shown);
-    EXPECT_FALSE(Field(kotlin.types[0], "fieldOfView")->shown);
-    EXPECT_FALSE(std::isfinite(Field(kotlin.types[0], "far")->min));
+    )");
+    for (const auto& problem : found.problems) ADD_FAILURE() << problem;
+    ASSERT_EQ(found.types.size(), 1u);
+    const auto& lens = found.types.front();
+    EXPECT_EQ(Field(lens, "fieldOfView")->min, 1.f);
+    EXPECT_EQ(Field(lens, "fieldOfView")->max, 179.f);
+    EXPECT_FLOAT_EQ(Field(lens, "near")->min, 0.001f) << "an annotation on a line of its own";
+    EXPECT_FALSE(std::isfinite(Field(lens, "near")->max));
+    EXPECT_TRUE(Field(lens, "near")->logarithmic) << "and two: dragged by so much of it";
+    EXPECT_FALSE(Field(lens, "fieldOfView")->logarithmic);
+    EXPECT_TRUE(Field(lens, "fieldOfView")->shown) << "among the few shown of it, taken apart";
+    EXPECT_FALSE(Field(lens, "near")->shown);
+    EXPECT_EQ(Field(lens, "far")->min, -15.f);
+    EXPECT_FALSE(std::isfinite(Field(lens, "free")->min));
 
     // Its host says nothing of limits: the declared ones stay.
     kecs::World world;
@@ -573,9 +435,9 @@ TEST(Declarations, AFieldsRangeIsWhatItsAttributeSays) {
     hosted.name = "Lens";
     hosted.size = 16;
     hosted.alignment = 4;
-    hosted.fields = { { "FieldOfView", "f32", 0, 4 }, { "Near", "f32", 4, 4 }, { "Far", "f32", 8, 4 }, { "Free", "f32", 12, 4 } };
+    hosted.fields = { { "fieldOfView", "f32", 0, 4 }, { "near", "f32", 4, 4 }, { "far", "f32", 8, 4 }, { "free", "f32", 12, 4 } };
     ASSERT_EQ(scripts.Register(hosted), id);
-    const auto* kept = world.Describe(id).FindField("FieldOfView");
+    const auto* kept = world.Describe(id).FindField("fieldOfView");
     ASSERT_NE(kept, nullptr);
     EXPECT_EQ(kept->min, 1.f);
     EXPECT_EQ(kept->max, 179.f);
@@ -585,86 +447,49 @@ TEST(Declarations, AFieldsRangeIsWhatItsAttributeSays) {
 // each a shared reference that starts as the picture it names, then its other fields as any script's; a choice of so
 // many is a whole number with names.
 TEST(Declarations, AMaterialIsAKindOfWhatThingsAreMadeOf) {
-    constexpr const char* csharp = R"(
-        public sealed class Toon : Material
-        {
-            public Vec4 Tint = new(1f, 0.5f, 0.25f, 1f);
-            public Texture Ramp = "@textures/ramp.png";
-            [Range(1, 8)] public int Bands = 3;
-            [Choices("Opaque", "Masked", "Blended")] public uint AlphaMode;
-            public Texture Normals = Texture.Normal;
+    const auto found = kscript::Declare(R"(
+        class Toon : Material() {
+            var tint = Vec4(1f, 0.5f, 0.25f, 1f)
+            var ramp = Texture("@textures/ramp.png")
+            @Range(1f, 8f) var bands = 3
+            @Choices("Opaque", "Masked", "Blended") var alphaMode = 0
+            var normals = Texture.Normal
         }
-    )";
-    const auto found = kscript::Declare(csharp, false, "Toon.cs");
+    )", "Toon.kt");
     for (const auto& problem : found.problems) ADD_FAILURE() << problem;
     ASSERT_EQ(found.types.size(), 1u);
     const auto& toon = found.types.front();
     EXPECT_TRUE(toon.material);
     EXPECT_FALSE(toon.makesResources);
     ASSERT_EQ(toon.fields.size(), 5u);
-    EXPECT_EQ(toon.fields[0].name, "Ramp") << "the pictures first, as they are written";
-    EXPECT_EQ(toon.fields[1].name, "Normals");
+    EXPECT_EQ(toon.fields[0].name, "ramp") << "the pictures first, as they are written";
+    EXPECT_EQ(toon.fields[1].name, "normals");
     for (int i : { 0, 1 }) {
         EXPECT_EQ(toon.fields[i].type, "Image");
         EXPECT_EQ(toon.fields[i].size, kscript::TextureSize);
         EXPECT_EQ(toon.fields[i].offset, i * kscript::TextureSize);
     }
-    EXPECT_EQ(toon.fields[2].name, "Tint");
+    EXPECT_EQ(toon.fields[2].name, "tint");
     EXPECT_EQ(toon.fields[2].offset, 2 * kscript::TextureSize);
     ASSERT_EQ(toon.textures.size(), 2u);
-    EXPECT_EQ(toon.textures[0], (std::pair<std::string, std::string> { "Ramp", "@textures/ramp.png" }));
-    EXPECT_EQ(toon.textures[1], (std::pair<std::string, std::string> { "Normals", "$normal" }));
-    EXPECT_FLOAT_EQ(FloatAt(toon, "Tint", 1), 0.5f);
-    const auto* bands = Field(toon, "Bands");
+    EXPECT_EQ(toon.textures[0], (std::pair<std::string, std::string> { "ramp", "@textures/ramp.png" }));
+    EXPECT_EQ(toon.textures[1], (std::pair<std::string, std::string> { "normals", "$normal" }));
+    EXPECT_FLOAT_EQ(FloatAt(toon, "tint", 1), 0.5f);
+    const auto* bands = Field(toon, "bands");
     ASSERT_NE(bands, nullptr);
     EXPECT_EQ(bands->min, 1.f);
-    const auto* mode = Field(toon, "AlphaMode");
+    const auto* mode = Field(toon, "alphaMode");
     ASSERT_NE(mode, nullptr);
     EXPECT_EQ(mode->choices, (std::vector<std::string> { "Opaque", "Masked", "Blended" }));
 
-    constexpr const char* kotlin = R"(
-        class Toon : Material() {
-            var tint = Vec4(1f, 0.5f, 0.25f, 1f)
-            var ramp = Texture("@textures/ramp.png")
-            var normals = Texture.Normal
-        }
-    )";
-    const auto inKotlin = kscript::Declare(kotlin, true, "Toon.kt");
-    for (const auto& problem : inKotlin.problems) ADD_FAILURE() << problem;
-    ASSERT_EQ(inKotlin.types.size(), 1u);
-    EXPECT_TRUE(inKotlin.types.front().material);
-    EXPECT_EQ(inKotlin.types.front().textures, (std::vector<std::pair<std::string, std::string>> { { "ramp", "@textures/ramp.png" }, { "normals", "$normal" } }));
-
     // A Texture is a material's: a script keeps none.
-    const auto script = kscript::Declare("public sealed class S : Script { public Texture T; }", false, "S.cs");
+    const auto script = kscript::Declare("class S : Script() { var picture = Texture.White }", "S.kt");
     EXPECT_TRUE(script.types.empty());
     EXPECT_FALSE(script.problems.empty());
 }
 
-// The engine's package has its two kinds, the same in either language, given apart from the scripts' components.
+// The engine's package has its two kinds, given apart from the scripts' components.
 TEST(Declarations, ThePackagesMaterialsArePbrAndBlinnPhong) {
-    const auto folder = kscript::PackageDirectory() / "scripts";
-    for (const char* name : { "PbrMaterial", "BlinnPhongMaterial" }) {
-        const auto csharp = kscript::DeclareFiles(folder / (std::string(name) + ".cs"));
-        const auto kotlin = kscript::DeclareFiles(folder / (std::string(name) + ".kt"));
-        for (const auto& problem : csharp.problems) ADD_FAILURE() << problem;
-        for (const auto& problem : kotlin.problems) ADD_FAILURE() << problem;
-        ASSERT_EQ(csharp.types.size(), 1u) << name;
-        ASSERT_EQ(kotlin.types.size(), 1u) << name;
-        const auto& a = csharp.types.front();
-        const auto& b = kotlin.types.front();
-        EXPECT_TRUE(a.material);
-        EXPECT_EQ(a.size, b.size) << name;
-        EXPECT_EQ(a.initial, b.initial) << name << " starts the same in both";
-        EXPECT_EQ(a.textures, b.textures) << name;
-        ASSERT_EQ(a.fields.size(), b.fields.size()) << name;
-        for (std::size_t i = 0; i < a.fields.size(); ++i) {
-            EXPECT_TRUE(a.fields[i].SameAs(b.fields[i])) << name << "." << a.fields[i].name;
-            EXPECT_EQ(a.fields[i].offset, b.fields[i].offset);
-            EXPECT_EQ(a.fields[i].choices, b.fields[i].choices);
-        }
-    }
-
     kecs::World world;
     kscript::Scripts scripts(world);
     std::vector<kscript::ScriptType> materials;
@@ -675,40 +500,28 @@ TEST(Declarations, ThePackagesMaterialsArePbrAndBlinnPhong) {
     EXPECT_EQ(materials[1].name, "PbrMaterial");
 }
 
-// A script is a Setup with the pieces it takes: its fields are its component as a Script's were, in either language,
-// and what it implements of a piece is no field.
+// A script is a Setup with the pieces it takes: its fields are its component as a Script's were, and
+// what it implements of a piece is no field.
 TEST(Declarations, ASetupWithItsPiecesIsAScript) {
-    const auto csharp = kscript::Declare(R"(
-        public sealed class Spin : Setup, PerFrame, FixedStep
-        {
-            public float Speed = 2f;
-            public float Angle;
-            public void Update(float delta) => Angle += Speed * delta;
-            public void FixedUpdate(float step) { }
-        }
-        public abstract class Base : Setup { public float Ignored; })", false);
-    ASSERT_EQ(csharp.types.size(), 1u);
-    EXPECT_EQ(csharp.types[0].name, "Spin");
-    EXPECT_EQ(csharp.types[0].fields.size(), 2u);
-    EXPECT_FLOAT_EQ(FloatAt(csharp.types[0], "Speed"), 2.f);
-    EXPECT_EQ(csharp.types[0].pieces, (std::vector<std::string> { "PerFrame", "FixedStep" }));
-    EXPECT_TRUE(csharp.problems.empty());
-
-    const auto kotlin = kscript::Declare(R"(
-        class Spin : Setup(), PerFrame {
+    const auto found = kscript::Declare(R"(
+        class Spin : Setup(), PerFrame, FixedStep {
             var speed = 2f
             var angle = 0f
             override fun update(delta: Float) { angle += speed * delta }
-        })", true);
-    ASSERT_EQ(kotlin.types.size(), 1u);
-    EXPECT_EQ(kotlin.types[0].fields.size(), 2u);
-    EXPECT_FLOAT_EQ(FloatAt(kotlin.types[0], "speed"), 2.f);
-    EXPECT_EQ(kotlin.types[0].pieces, std::vector<std::string> { "PerFrame" });
+            override fun fixedUpdate(step: Float) {}
+        }
+        abstract class Base : Setup() { var ignored = 0f })");
+    ASSERT_EQ(found.types.size(), 1u);
+    EXPECT_EQ(found.types[0].name, "Spin");
+    EXPECT_EQ(found.types[0].fields.size(), 2u);
+    EXPECT_FLOAT_EQ(FloatAt(found.types[0], "speed"), 2.f);
+    EXPECT_EQ(found.types[0].pieces, (std::vector<std::string> { "PerFrame", "FixedStep" }));
+    EXPECT_TRUE(found.problems.empty());
 }
 
-// A Kotlin property initialised to text is text, whatever the text: an address has dots in it, which a number has, and
+// A property initialised to text is text, whatever the text: an address has dots in it, which a number has, and
 // an empty string has nothing to go by. Read as a number, the first was a Double; the second was no type at all.
-TEST(Declarations, AKotlinPropertyOfTextIsText) {
+TEST(Declarations, APropertyOfTextIsText) {
     const auto folder = std::filesystem::temp_directory_path() / "koral-declarations-text";
     std::filesystem::remove_all(folder);
     std::filesystem::create_directories(folder);
@@ -736,7 +549,7 @@ class Connection : Setup(), PerFrame {
 }
 
 // What a field starts as is read as its source writes it, whatever the C locale says a number is. A JVM, started for a
-// Kotlin project's scripts, sets it from the environment: in one whose decimals are commas, 0.25f read as 0 — every
+// project's scripts, sets it from the environment: in one whose decimals are commas, 0.25f read as 0 — every
 // collider of the physics module a point, every damping none — and everything fell through the floor.
 TEST(Declarations, AStartingNumberIsReadTheSameInAnyLocale) {
     const std::string was = std::setlocale(LC_NUMERIC, nullptr);

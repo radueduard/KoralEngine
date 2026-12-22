@@ -5,7 +5,7 @@
 
 namespace khost
 {
-    /** @brief .NET or a JVM, started in this process: what is attached to a document runs its project's scripts. */
+    /** @brief A JVM, started in this process: what is attached to a document runs its project's scripts. */
     class Runtime {
     public:
         virtual ~Runtime() = default;
@@ -21,8 +21,6 @@ namespace khost
         virtual void Detach() = 0;
     };
 
-    /** @brief .NET, started the first time it is asked for: null, with why in @p error, when it cannot be. */
-    Runtime* Dotnet(std::string& error);
     /** @brief A JVM, started the first time it is asked for: null, with why in @p error, when it cannot be. */
     Runtime* Jvm(std::string& error);
 

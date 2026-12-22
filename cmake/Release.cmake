@@ -1,15 +1,15 @@
 # A release of the engine for Windows: koral-editor and koral-play in a folder of their own with everything they run
-# with beside them, for a PC that has nothing of this machine's — no Koral SDK, no source, no .NET, no JDK, no Visual
+# with beside them, for a PC that has nothing of this machine's — no Koral SDK, no source, no JDK, no Visual
 # C++ runtime. Only a GPU driver with Vulkan is asked of it.
 #
 #   cmake --install <release build> --prefix <folder>          the folder
 #   cmake --build <release build> --target koral-engine-release  the folder, and a .zip of it, in <build>/release
 #
-# What a project's scripts run on comes too when the build ships the runtimes (-DKORAL_ENGINE_SHIP_RUNTIMES=ON): a .NET
-# in dotnet/, a JRE in jre/. Without them, scripts run only where the PC has .NET 10 and a JDK 25 of its own.
+# What a project's scripts run on comes too when the build ships the runtimes (-DKORAL_ENGINE_SHIP_RUNTIMES=ON): a JRE
+# in jre/. Without it, scripts run only where the PC has a JDK 25 of its own.
 #
 # The programs find what is beside them first (kscript::ProgramDirectory): the engine's package in packages/koral, the
-# modules a project imports in packages/modules, the C# and Kotlin layers in dotnet/ and kotlin/, the Gradle wrapper
+# modules a project imports in packages/modules, the engine's Kotlin layer in kotlin/, the Gradle wrapper
 # a new project's Kotlin build is given in gradle-wrapper/.
 if(NOT WIN32)
     return()
@@ -24,7 +24,7 @@ set(KORAL_RELEASE_SDK "${KORAL_ENGINE_SDK}")
 string(CONFIGURE [[
     file(GLOB dlls "@KORAL_RELEASE_BINARY_DIR@/*.dll")
     list(FILTER dlls EXCLUDE REGEX "/(gtest|gtest_main|gmock|gmock_main|vulkan-1)\\.dll$")
-    file(GLOB extra "@KORAL_RELEASE_SDK@/bin/*.bin" "@KORAL_RELEASE_SDK@/bin/*.manifest")
+    file(GLOB extra "@KORAL_RELEASE_SDK@/bin/*.bin")
     file(INSTALL ${dlls} ${extra} DESTINATION "${CMAKE_INSTALL_PREFIX}")
 ]] code @ONLY)
 install(CODE "${code}")
@@ -41,12 +41,12 @@ install(DIRECTORY "${KORAL_ENGINE_SDK}/share/Koral/assets/" DESTINATION assets)
 
 # The engine's package, and the modules a project can import.
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/packages/" DESTINATION packages
-        PATTERN "bin" EXCLUDE PATTERN "obj" EXCLUDE PATTERN ".koral" EXCLUDE)
+        PATTERN ".koral" EXCLUDE)
 
 # What a project's scripts are run with, and — shipped — run on.
-foreach(layer dotnet kotlin jre)
+foreach(layer kotlin jre)
     install(DIRECTORY "${CMAKE_BINARY_DIR}/${layer}/" DESTINATION ${layer} OPTIONAL
-            PATTERN "Koral.Engine.Tests*" EXCLUDE PATTERN "*.pdb" EXCLUDE)
+            PATTERN "*.pdb" EXCLUDE)
 endforeach()
 install(FILES "${CMAKE_SOURCE_DIR}/bindings/kotlin/gradlew" "${CMAKE_SOURCE_DIR}/bindings/kotlin/gradlew.bat" DESTINATION gradle-wrapper)
 install(DIRECTORY "${CMAKE_SOURCE_DIR}/bindings/kotlin/gradle/wrapper/" DESTINATION gradle-wrapper/gradle/wrapper)

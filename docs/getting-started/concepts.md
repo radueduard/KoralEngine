@@ -45,7 +45,7 @@ library. A pipeline node names a module and an entry point, and its shader's par
 
 ## Scripts
 
-A **script** is a C# or Kotlin class. One added to entities is a **Setup**: its public fields are a component, and it
+A **script** is a Kotlin class. One added to entities is a **Setup**: its public vars are a component, and it
 takes the **pieces** of what it does — **PerFrame**, **FixedStep**, **BeforeDraw**. Others are run by the graph:
 a **ResourceScript** makes and fills resources once, a **PassScript** is a pass written against Koral's own
 interface — builders, and a command buffer — its `@NodeInput` and `@NodeOutput` members its node's ports, and a **Conditions** class says which entities a ForEach or a Filter keeps. Scripts are compiled when

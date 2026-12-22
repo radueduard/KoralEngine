@@ -122,7 +122,7 @@ namespace {
         std::filesystem::remove_all(directory);
         keditor::Project project;
         std::string error;
-        EXPECT_TRUE(keditor::Project::Create(directory, "ForwardPlus", project, error, 0, false, { keditor::Project::OfficialModules() / "screen_space" })) << error;
+        EXPECT_TRUE(keditor::Project::Create(directory, "ForwardPlus", project, error, false, { keditor::Project::OfficialModules() / "screen_space" })) << error;
         madeProject = directory;
         for (const char* shader : forwardplus::Shaders)
             std::filesystem::copy_file(std::filesystem::path(KEDITOR_FORWARD_PLUS_SHADERS) / shader, project.ShaderDirectory() / shader);
@@ -518,7 +518,7 @@ TEST(ForwardPlus, TheProjectOpensInTheEditor) {
     }
 
     // The project's files are listed: its shaders, each opened in the editor of code, which is told what the project
-    // is made with — where a shader's imports are, and for C# the engine's own assemblies to offer names from.
+    // is made with — where a shader's imports are, and the engine's own libraries to offer a script's names from.
     keditor::Session& session = editor->CurrentSession();
     using Kind = keditor::Session::Asset::Kind;
     auto assets = session.Assets();
@@ -611,12 +611,6 @@ TEST(ForwardPlus, TheProjectOpensInTheEditor) {
     }
     EXPECT_TRUE(std::filesystem::exists(directory / ".vscode" / "settings.json"));
     EXPECT_TRUE(std::filesystem::exists(directory / ".vscode" / "extensions.json"));
-    if (std::filesystem::exists(directory / "ForwardPlus.Scripts.csproj")) {
-        std::ifstream in(directory / "ForwardPlus.Scripts.csproj");
-        const std::string project((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        EXPECT_NE(project.find("Koral.Engine.dll"), std::string::npos) << "a C# script is written with the engine's names known";
-        EXPECT_NE(project.find("scripts/**/*.cs"), std::string::npos);
-    }
     EXPECT_EQ(keditor::Session::ProjectsDirectory(), std::filesystem::path(KEDITOR_PROJECTS)) << "where a new project is offered to be made";
 
     // A model imported: its meshes and its pictures are listed as they are read, a picture by itself, small; and

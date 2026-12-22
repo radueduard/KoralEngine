@@ -1760,18 +1760,18 @@ TEST_F(EditorTest, SetupIsALaneOfItsOwnAndWhatAPageCanUseIsBesideIt) {
 TEST_F(EditorTest, AScriptOfTheProjectsMakesResources) {
     const auto project = scene::MakeProject("filled");
     Open(project.directory);
-    ASSERT_TRUE(Session().NewScript("Checker", "C# ResourceScript")) << Session().Status();
-    EXPECT_TRUE(std::filesystem::exists(project.directory / "scripts" / "Checker.cs"));
+    ASSERT_TRUE(Session().NewScript("Checker", "ResourceScript")) << Session().Status();
+    EXPECT_TRUE(std::filesystem::exists(project.directory / "scripts" / "Checker.kt"));
     const auto scripts = Doc().ResourceScripts();
     const auto checker = std::ranges::find(scripts, std::string("Checker"), &kgraph::ResourceScript::name);
     ASSERT_NE(checker, scripts.end()) << "its source is read: a script a Script node can name";
     ASSERT_EQ(checker->resources.size(), 2u) << "what it makes";
-    EXPECT_EQ(checker->resources[0].name, "Board");
+    EXPECT_EQ(checker->resources[0].name, "board");
     EXPECT_EQ(checker->resources[0].kind, "Image");
     EXPECT_EQ(checker->resources[1].kind, "Sampler");
     EXPECT_FALSE(checker->fill) << "nothing runs it in an editor that runs no scripts";
     EXPECT_EQ(Doc().World().Find("Checker"), kecs::NoComponent) << "and it is no component";
-    EXPECT_FALSE(Session().NewScript("Checker", "C# ResourceScript")) << "a name once";
+    EXPECT_FALSE(Session().NewScript("Checker", "ResourceScript")) << "a name once";
 
     // Offered among the nodes: a Script node of it, which gives what it makes.
     const auto presets = Doc().Runtime().Presets();
@@ -1782,13 +1782,13 @@ TEST_F(EditorTest, AScriptOfTheProjectsMakesResources) {
     Doc().SetInput(script, "script", "Checker");
     ASSERT_TRUE(Doc().Runtime().Status(script)->ok) << Doc().Runtime().Status(script)->error;
     EXPECT_TRUE(Shows("Checker fills what it makes when the project runs with its scripts"));
-    EXPECT_TRUE(std::ranges::contains(Doc().Runtime().PortsOf(script), std::string("field.Cells"), &kgraph::Port::name)) << "its field, an input";
-    EXPECT_TRUE(std::ranges::contains(Doc().Runtime().PortsOf(script), std::string("Board.format"), &kgraph::Port::name)) << "and what its image is made with";
-    EXPECT_TRUE(std::ranges::contains(Doc().Runtime().OutputsOf(script), std::string("Board"), &kgraph::Port::name)) << "its image, an output";
-    ASSERT_TRUE(Doc().Runtime().ImageOf(script, "Board").Get());
-    EXPECT_EQ(Doc().Runtime().ImageOf(script, "Board")->Extent().x, 256u) << "as its source makes it";
+    EXPECT_TRUE(std::ranges::contains(Doc().Runtime().PortsOf(script), std::string("field.cells"), &kgraph::Port::name)) << "its field, an input";
+    EXPECT_TRUE(std::ranges::contains(Doc().Runtime().PortsOf(script), std::string("board.format"), &kgraph::Port::name)) << "and what its image is made with";
+    EXPECT_TRUE(std::ranges::contains(Doc().Runtime().OutputsOf(script), std::string("board"), &kgraph::Port::name)) << "its image, an output";
+    ASSERT_TRUE(Doc().Runtime().ImageOf(script, "board").Get());
+    EXPECT_EQ(Doc().Runtime().ImageOf(script, "board")->Extent().x, 256u) << "as its source makes it";
     Session().Select(script);
-    EXPECT_TRUE(Shows("Checker makes Board (Image), Nearest (Sampler). Nothing runs it now"));
+    EXPECT_TRUE(Shows("Checker makes board (Image), nearest (Sampler). Nothing runs it now"));
 
     // Run, as a host runs it — saying nothing of what it makes: given what the source says its field starts as.
     std::int32_t cells = 0;
@@ -1806,7 +1806,7 @@ TEST_F(EditorTest, AScriptOfTheProjectsMakesResources) {
     });
     EXPECT_FALSE(Shows("Checker fills what it makes when the project runs with its scripts")) << "it says so no more";
     EXPECT_EQ(cells, 8) << "as its source starts it";
-    EXPECT_EQ(given, (std::vector<std::string> { "Board" })) << "what its source says it makes";
+    EXPECT_EQ(given, (std::vector<std::string> { "board" })) << "what its source says it makes";
     EXPECT_TRUE(Doc().Runtime().Status(script)->ok) << Doc().Runtime().Status(script)->error;
 }
 
@@ -2016,23 +2016,18 @@ TEST_F(EditorTest, ShadersAndScriptsAreMadeFromTheEditor) {
     EXPECT_TRUE(Session().ScriptsNotRunning().empty());
     EXPECT_NE(Session().RunCommand().find("koral-play"), std::string::npos);
 
-    // A script, in either language, the first time: a file with a class of its name. Its language is the project's from
-    // then on, kept in project.json, and a script in the other is refused.
-    EXPECT_EQ(Session().ScriptKindsHere().size(), 6u) << "either, until the first: a script of entities, a ResourceScript and a PassScript in each";
-    ASSERT_TRUE(Session().NewScript("Drifter", "Kotlin")) << Session().Status();
+    // A script: a file with a class of its name.
+    EXPECT_EQ(Session().ScriptKinds().size(), 3u) << "a script of entities, a ResourceScript and a PassScript";
+    ASSERT_TRUE(Session().NewScript("Drifter", "Script")) << Session().Status();
     const auto text = [&](const std::filesystem::path& folder, const char* file) {
         std::ifstream in(folder / file);
         return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     };
-    EXPECT_NE(text(directory, "project.json").find(R"("scripts": "kotlin")"), std::string::npos) << text(directory, "project.json");
-    EXPECT_EQ(Session().CurrentProject().Language(), 'k');
-    ASSERT_EQ(Session().ScriptKindsHere().size(), 3u);
-    for (const auto& [kind, what] : Session().ScriptKindsHere()) EXPECT_TRUE(kind.starts_with("Kotlin")) << kind << ": the New script dialog offers the project's only";
-    EXPECT_FALSE(Session().NewScript("Roller", "C#")) << "a project's scripts are in one language";
-    EXPECT_NE(Session().Status().find("in Kotlin"), std::string::npos) << Session().Status();
-    ASSERT_TRUE(Session().NewScript("Roller", "Kotlin")) << Session().Status();
+    EXPECT_TRUE(Session().CurrentProject().HasScripts());
+    ASSERT_TRUE(Session().NewScript("Roller", "Script")) << Session().Status();
     EXPECT_NE(text(directory / "scripts", "Drifter.kt").find("class Drifter : Setup(), PerFrame"), std::string::npos);
-    // Kotlin is compiled by the program that runs it; what is written is only what an editor of code imports to know the
+    EXPECT_EQ(text(directory / "scripts", "Drifter.kt").find("$NAME"), std::string::npos);
+    // A script is compiled by the program that runs it; what is written is only what an editor of code imports to know the
     // names: the scripts, the engine's own, and the engine's libraries.
     for (const char* file : { "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew", "gradle/wrapper/gradle-wrapper.jar" })
         EXPECT_TRUE(std::filesystem::exists(directory / file)) << file << ": what an editor of code imports the scripts by";
@@ -2042,10 +2037,10 @@ TEST_F(EditorTest, ShadersAndScriptsAreMadeFromTheEditor) {
     EXPECT_NE(build.find("/kotlin/lib"), std::string::npos) << "and the engine's libraries";
     EXPECT_NE(build.find("Nothing builds the scripts with it"), std::string::npos);
     EXPECT_NE(Session().RunCommand().find("koral-play"), std::string::npos) << "the player runs the scripts itself: " << Session().RunCommand();
-    // One in the other language, put there by hand, runs nowhere: it is said so.
-    std::ofstream(directory / "scripts" / "Stray.cs") << "// not the project's language";
-    EXPECT_EQ(Session().CurrentProject().ScriptsInAnotherLanguage().size(), 1u);
-    EXPECT_TRUE(HasProblem("scripts/Stray.cs: the project's scripts are in Kotlin"));
+    // One from when the engine ran C# runs nowhere: it is said so.
+    std::ofstream(directory / "scripts" / "Stray.cs") << "public sealed class Stray : Setup { }\n";
+    EXPECT_EQ(Session().CurrentProject().CSharpScripts().size(), 1u);
+    EXPECT_TRUE(HasProblem("scripts/Stray.cs is in C#, which the engine no longer runs"));
 
     // This program has nothing to run them with (koral-editor has: khost): it says so rather than play a scene whose
     // scripts do nothing. Data, and plain classes a script uses, have nothing to run: they are not among them.
@@ -2061,11 +2056,11 @@ TEST_F(EditorTest, ShadersAndScriptsAreMadeFromTheEditor) {
     {
         struct Runner final : keditor::ScriptRuntime {
             bool runs = false;
-            bool Runs(const std::filesystem::path&, std::string& why) const override { why = "its scripts are in Kotlin, and no Java was found"; return runs; }
+            bool Runs(const std::filesystem::path&, std::string& why) const override { why = "no Java was found"; return runs; }
             void Forget(keditor::Document*) override {}
         } runner;
         keditor::scriptRuntime = &runner;
-        EXPECT_TRUE(HasProblem("Nothing is running the project's scripts (Drifter, Roller): its scripts are in Kotlin, and no Java was found"));
+        EXPECT_TRUE(HasProblem("Nothing is running the project's scripts (Drifter, Roller): no Java was found"));
         std::string why;
         EXPECT_FALSE(Session().HostsScripts(&why));
         runner.runs = true;
@@ -2076,41 +2071,28 @@ TEST_F(EditorTest, ShadersAndScriptsAreMadeFromTheEditor) {
     // A new scene knows them too, as one loaded from its file does: an entity in it is given one.
     ASSERT_TRUE(Session().NewStandardScene()) << Session().Status();
     EXPECT_TRUE(Doc().AddComponent(Doc().World().Roots().front(), "Drifter")) << "a new scene forgot the project's scripts";
-    EXPECT_FALSE(Session().NewScript("Roller", "Kotlin")) << "a script of that name is there";
-    EXPECT_FALSE(Session().NewScript("default", "Kotlin")) << "a component is called that already";
-    EXPECT_FALSE(Session().NewScript("My Script", "Kotlin"));
-    EXPECT_FALSE(Session().NewScript("Thing", "Lua"));
+    EXPECT_FALSE(Session().NewScript("Roller", "Script")) << "a script of that name is there";
+    EXPECT_FALSE(Session().NewScript("default", "Script")) << "a component is called that already";
+    EXPECT_FALSE(Session().NewScript("My Script", "Script"));
+    EXPECT_FALSE(Session().NewScript("Thing", "Lua script"));
 
-    // A program in C# or Kotlin that opened the engine's Editor scene with the project's scripts runs them itself.
+    // A program in Kotlin that opened the engine's Editor scene with the project's scripts runs them itself.
     Session().HostScripts(directory);
     EXPECT_TRUE(Session().HostsScripts());
     Session().HostScripts({});
 
-    // A project made with its scripts in C#: so from the start, before any script, and Kotlin refused.
-    const auto csharp = directory.parent_path() / "assets-csharp";
-    std::filesystem::remove_all(csharp);
-    ASSERT_TRUE(Session().NewProject(csharp, 'c')) << Session().Status();
-    EXPECT_NE(text(csharp, "project.json").find(R"("scripts": "csharp")"), std::string::npos) << text(csharp, "project.json");
-    EXPECT_EQ(Session().ScriptKindsHere().size(), 3u) << "only C#'s, from the start";
-    ASSERT_TRUE(Session().NewScript("Roller", "C#")) << Session().Status();
-    EXPECT_NE(text(csharp / "scripts", "Roller.cs").find("public sealed class Roller : Setup, PerFrame"), std::string::npos);
-    EXPECT_EQ(text(csharp / "scripts", "Roller.cs").find("$NAME"), std::string::npos);
-    EXPECT_NE(Session().RunCommand().find("koral-play"), std::string::npos) << "the player runs C# scripts itself: " << Session().RunCommand();
-    EXPECT_FALSE(Session().NewScript("Drifter", "Kotlin"));
-    EXPECT_FALSE(std::filesystem::exists(csharp / "build.gradle.kts")) << "and no Kotlin build was made for it";
-
     // A PassScript: a ScriptPass node of it is offered, its marked members its ports, as its source declares them.
-    ASSERT_TRUE(Session().NewScript("Painter", "C# PassScript")) << Session().Status();
-    EXPECT_NE(text(csharp / "scripts", "Painter.cs").find("public sealed class Painter : PassScript"), std::string::npos);
+    ASSERT_TRUE(Session().NewScript("Painter", "PassScript")) << Session().Status();
+    EXPECT_NE(text(directory / "scripts", "Painter.kt").find("class Painter : PassScript()"), std::string::npos);
     ASSERT_TRUE(std::ranges::contains(Doc().PassScripts(), std::string("Painter"), &kgraph::PassScript::name)) << "declared from its source at once";
     EXPECT_TRUE(std::ranges::contains(Doc().Runtime().Presets(), std::string("Painter"), &kgraph::Preset::name)) << "a ScriptPass node of it, among the nodes to add";
     const auto passScripts = Doc().PassScripts();
     const auto painter = std::ranges::find(passScripts, std::string("Painter"), &kgraph::PassScript::name);
     ASSERT_NE(painter, passScripts.end());
-    EXPECT_TRUE(std::ranges::contains(painter->fields, std::string("Size"), &kecs::FieldDescription::name)) << "its [NodeInput] value";
+    EXPECT_TRUE(std::ranges::contains(painter->fields, std::string("size"), &kecs::FieldDescription::name)) << "its @NodeInput value";
     ASSERT_EQ(painter->ports.size(), 1u);
-    EXPECT_EQ(painter->ports[0].name, "Picture");
-    EXPECT_TRUE(painter->ports[0].output) << "its [NodeOutput]";
+    EXPECT_EQ(painter->ports[0].name, "picture");
+    EXPECT_TRUE(painter->ports[0].output) << "its @NodeOutput";
 }
 
 // A script's entity is set from the inspector; a script dropped on the inspector is the entity's; and a prefab is made,
@@ -2857,9 +2839,9 @@ TEST_F(EditorTest, AMaterialsFieldsAreToldWhatOfTheFileEachTakes) {
 TEST_F(EditorTest, AScriptThatMakesMeshesIsOfferedForAMesh) {
     const auto project = scene::MakeProject("generators");
     std::filesystem::create_directories(project.directory / "scripts");
-    std::ofstream(project.directory / "scripts" / "Pyramid.cs") << "public sealed class Pyramid : Setup, MeshGenerator\n{\n    public float Height = 1;\n"
-                                                                    "    public void Initialize(MeshWriter mesh) { }\n}\n";
-    std::ofstream(project.directory / "scripts" / "Spin.cs") << "public sealed class Spin : Setup, PerFrame\n{\n    public float Speed;\n    public void Update(float delta) { }\n}\n";
+    std::ofstream(project.directory / "scripts" / "Pyramid.kt") << "class Pyramid : Setup(), MeshGenerator {\n    var height = 1f\n"
+                                                                    "    override fun initialize(mesh: MeshWriter) {}\n}\n";
+    std::ofstream(project.directory / "scripts" / "Spin.kt") << "class Spin : Setup(), PerFrame {\n    var speed = 0f\n    override fun update(delta: Float) {}\n}\n";
     Open(project.directory);
     EXPECT_EQ(Doc().ScriptsTaking("MeshGenerator"), std::vector<std::string> { "Pyramid" });
     EXPECT_EQ(Doc().ScriptsTaking("PerFrame"), std::vector<std::string> { "Spin" });
@@ -3169,12 +3151,12 @@ TEST_F(EditorTest, APipelinesShadersAreSlotsOfTheirStage) {
 TEST_F(EditorTest, AGeneratorSavedIsGivenToOthers) {
     const auto project = scene::MakeProject("kgen");
     std::filesystem::create_directories(project.directory / "scripts");
-    std::ofstream(project.directory / "scripts" / "Pyramid.cs") << "public sealed class Pyramid : Setup, MeshGenerator\n{\n    public float Height = 1;\n"
-                                                                    "    public void Initialize(MeshWriter mesh) { }\n}\n";
+    std::ofstream(project.directory / "scripts" / "Pyramid.kt") << "class Pyramid : Setup(), MeshGenerator {\n    var height = 1f\n"
+                                                                    "    override fun initialize(mesh: MeshWriter) {}\n}\n";
     Open(project.directory);
     const kecs::Entity tall = Doc().CreateEntity("Tall");
     ASSERT_TRUE(Doc().AddComponent(tall, "Pyramid"));
-    ASSERT_TRUE(Doc().SetField(tall, "Pyramid", "Height", kgraph::Value(3.0)));
+    ASSERT_TRUE(Doc().SetField(tall, "Pyramid", "height", kgraph::Value(3.0)));
     const std::string id = Session().SaveGenerator(tall);
     ASSERT_FALSE(id.empty()) << Session().Status();
     EXPECT_TRUE(std::filesystem::exists(project.directory / "assets" / "generators" / "Pyramid.kgen"));
@@ -3186,7 +3168,7 @@ TEST_F(EditorTest, AGeneratorSavedIsGivenToOthers) {
 
     const kecs::Entity other = Doc().CreateEntity("Other");
     ASSERT_TRUE(Session().GiveAsset(id, other)) << Session().Status();
-    const kgraph::Value height = Doc().Field(other, "Pyramid", "Height");
+    const kgraph::Value height = Doc().Field(other, "Pyramid", "height");
     ASSERT_TRUE(height.Number());
     EXPECT_FLOAT_EQ(static_cast<float>(*height.Number()), 3.f) << "with the fields it was saved with";
 
@@ -3194,18 +3176,18 @@ TEST_F(EditorTest, AGeneratorSavedIsGivenToOthers) {
     const auto file = project.directory / "assets" / "generators" / "Pyramid.kgen";
     const kecs::Entity mine = Doc().CreateEntity("Mine");
     ASSERT_TRUE(Session().GiveAsset(id, mine));
-    ASSERT_TRUE(Doc().SetField(mine, "Pyramid", "Height", kgraph::Value(9.0)));
+    ASSERT_TRUE(Doc().SetField(mine, "Pyramid", "height", kgraph::Value(9.0)));
     std::string error;
-    ASSERT_TRUE(Doc().SetGeneratorField(file, "Height", kgraph::Value(5.0), &error)) << error;
+    ASSERT_TRUE(Doc().SetGeneratorField(file, "height", kgraph::Value(5.0), &error)) << error;
     const auto heightOf = [&](const char* name) {
-        const kgraph::Value held = Doc().Field(Doc().World().FindEntity(name), "Pyramid", "Height");
+        const kgraph::Value held = Doc().Field(Doc().World().FindEntity(name), "Pyramid", "height");
         return held.Number() ? static_cast<float>(*held.Number()) : 0.f;
     };
     EXPECT_FLOAT_EQ(heightOf("Other"), 5.f) << "what follows it has it";
     EXPECT_FLOAT_EQ(heightOf("Tall"), 5.f) << "and so has the one it was saved from";
     EXPECT_FLOAT_EQ(heightOf("Mine"), 9.f) << "what made it its own keeps it";
     ASSERT_TRUE(Session().Save());
-    ASSERT_TRUE(Doc().SetGeneratorField(file, "Height", kgraph::Value(7.0), &error)) << error;
+    ASSERT_TRUE(Doc().SetGeneratorField(file, "height", kgraph::Value(7.0), &error)) << error;
     Open(project.directory);
     EXPECT_FLOAT_EQ(heightOf("Other"), 7.f) << "the file changed since the scene was saved: opened, it has what the file says";
     EXPECT_FLOAT_EQ(heightOf("Mine"), 9.f);
@@ -4214,7 +4196,7 @@ TEST_F(EditorTest, TheSceneViewMeasuresHidesPicksInABoxAndSplits) {
 }
 
 // A module is a project minus its scenes: what it has — scripts, functions, objects, assets — is the project's that
-// imports it, as long as their scripts are in one language. Its one scene is for trying it out.
+// imports it. Its one scene is for trying it out.
 TEST_F(EditorTest, AModuleIsImportedAndWhatItHasIsTheProjects) {
     const auto root = std::filesystem::temp_directory_path() / "keditor-tests" / "modules";
     std::filesystem::remove_all(root);
@@ -4224,12 +4206,13 @@ TEST_F(EditorTest, AModuleIsImportedAndWhatItHasIsTheProjects) {
         std::ofstream(file, std::ios::binary) << text;
     };
 
-    // A project of no use to import, and a module in C#.
-    ASSERT_TRUE(Session().NewProject(root / "plain", 'k')) << Session().Status();
-    ASSERT_TRUE(Session().NewProject(root / "sharp", 'c', true)) << Session().Status();
+    // A project of no use to import, and a module whose script is in C#, from when the engine ran it.
+    ASSERT_TRUE(Session().NewProject(root / "plain")) << Session().Status();
+    ASSERT_TRUE(Session().NewProject(root / "sharp", true)) << Session().Status();
+    write(root / "sharp" / "scripts" / "Old.cs", "public sealed class Old : Setup { }\n");
 
     // The module: a kind and what is of it, a function, an object and a picture.
-    ASSERT_TRUE(Session().NewProject(root / "physics", 'k', true)) << Session().Status();
+    ASSERT_TRUE(Session().NewProject(root / "physics", true)) << Session().Status();
     EXPECT_TRUE(Session().CurrentProject().module);
     EXPECT_EQ(Session().CurrentProject().start, "test") << "its one scene is for trying it out";
     EXPECT_TRUE(std::filesystem::exists(root / "physics" / "scenes" / "test.scene.json"));
@@ -4248,7 +4231,7 @@ TEST_F(EditorTest, AModuleIsImportedAndWhatItHasIsTheProjects) {
     EXPECT_EQ(offered[1].name, "sharp");
 
     // A project that imports it has what it has.
-    ASSERT_TRUE(Session().NewProject(root / "game", 'k', false, { root / "physics" })) << Session().Status();
+    ASSERT_TRUE(Session().NewProject(root / "game", false, { root / "physics" })) << Session().Status();
     EXPECT_FALSE(Session().CurrentProject().module);
     EXPECT_EQ(Session().CurrentProject().modules, std::vector<std::string> { "../physics" }) << "kept from its own folder";
     {
@@ -4274,12 +4257,16 @@ TEST_F(EditorTest, AModuleIsImportedAndWhatItHasIsTheProjects) {
     EXPECT_EQ(listed["rubber.png"].folder, "Modules/physics/assets/textures");
     EXPECT_EQ(Session().AssetFolderPath("Modules/physics/assets"), (root / "physics" / "assets").lexically_normal());
 
-    // What is not a module, or is in another language, is not imported; nor is a module twice.
+    // What is not a module is not imported; nor is a module twice. One with scripts in C# is, and that nothing runs them said.
     EXPECT_FALSE(Session().ImportModule(root / "plain")) << "a project";
-    EXPECT_FALSE(Session().ImportModule(root / "sharp")) << "scripts in C#";
+    ASSERT_TRUE(Session().ImportModule(root / "sharp")) << Session().Status();
+    std::vector<std::string> wrong;
+    EXPECT_EQ(Session().CurrentProject().Imported(&wrong).size(), 2u);
+    EXPECT_TRUE(std::ranges::any_of(wrong, [](const std::string& p) { return p.find("sharp, which has scripts in C#") != std::string::npos; })) << ::testing::PrintToString(wrong);
+    EXPECT_TRUE(Session().ForgetModule("../sharp"));
     EXPECT_TRUE(Session().ImportModule(root / "physics"));
     EXPECT_EQ(Session().CurrentProject().modules.size(), 1u);
-    EXPECT_FALSE(Session().NewProject(root / "mixed", 'k', false, { root / "sharp" }));
+    EXPECT_FALSE(Session().NewProject(root / "mixed", false, { root / "plain" })) << "a project is not imported by a new one either";
     EXPECT_FALSE(std::filesystem::exists(root / "mixed" / "project.json"));
 
     // Opened again, it imports what it did; and forgotten, it imports nothing.
@@ -4292,11 +4279,10 @@ TEST_F(EditorTest, AModuleIsImportedAndWhatItHasIsTheProjects) {
     ASSERT_TRUE(keditor::Project::Open(root / "game", saved, error)) << error;
     EXPECT_TRUE(saved.modules.empty());
 
-    // The form a new one is made with: its name, its language, what it is, where, and the modules there to import.
+    // The form a new one is made with: its name, what it is, where, and the modules there to import.
     Session().AskForNewProject();
     for (int i = 0; i < 3; ++i) Frame();
     EXPECT_TRUE(Shows("A new project"));
-    EXPECT_TRUE(Shows("Its scripts are in"));
     EXPECT_TRUE(Shows("Browse..."));
     EXPECT_TRUE(Shows("It imports"));
     EXPECT_TRUE(Shows("Add a module from a folder..."));
@@ -4327,8 +4313,7 @@ TEST_F(EditorTest, AProjectHasAsManyScenesAsAreMadeInIt) {
     EXPECT_FALSE(Session().AddScene("a/b")) << "no file's name";
 }
 
-// A module of shaders and functions alone is any project's, whatever its scripts' language; a module says the version
-// of the shader library it was made for, and one made for another — or saying none — is said; two modules that have a
+// A module says the version of the shader library it was made for, and one made for another — or saying none — is said; two modules that have a
 // shader of one name are said too. The engine's own modules are imported by their names, wherever the engine is.
 TEST_F(EditorTest, ModulesSayWhatTheyAreMadeForAndTheEnginesAreByName) {
     const auto root = std::filesystem::temp_directory_path() / "keditor-tests" / "module-rules";
@@ -4338,22 +4323,19 @@ TEST_F(EditorTest, ModulesSayWhatTheyAreMadeForAndTheEnginesAreByName) {
         std::filesystem::create_directories(file.parent_path());
         std::ofstream(file, std::ios::binary) << text;
     };
-    ASSERT_TRUE(Session().NewProject(root / "glow", 0, true)) << Session().Status();
+    ASSERT_TRUE(Session().NewProject(root / "glow", true)) << Session().Status();
     EXPECT_EQ(Session().CurrentProject().library, keditor::Project::LibraryVersion()) << "made for this engine's library";
     write(root / "glow" / "shaders" / "glow.slang", "module glow;\npublic float Glow(float x) { return x * 2.0; }\n");
-    ASSERT_TRUE(Session().NewProject(root / "bright", 0, true)) << Session().Status();
+    ASSERT_TRUE(Session().NewProject(root / "bright", true)) << Session().Status();
     write(root / "bright" / "shaders" / "glow.slang", "module glow;\npublic float Glow(float x) { return x; }\n");
     // Made before modules said what they were made for.
     write(root / "old" / "project.json", R"({ "koral-engine-project": 1, "name": "old", "kind": "module", "scenes": ["test"], "start": "test" })");
 
-    for (const char language : { 'c', 'k' }) {
-        const auto project = root / (language == 'c' ? "sharp" : "kotlin");
-        ASSERT_TRUE(Session().NewProject(project, language, false, { root / "glow" })) << "a module of shaders alone is a project's of any language: " << Session().Status();
-        EXPECT_EQ(Session().CurrentProject().modules, std::vector<std::string> { "../glow" });
-    }
+    ASSERT_TRUE(Session().NewProject(root / "plain", false, { root / "glow" })) << Session().Status();
+    EXPECT_EQ(Session().CurrentProject().modules, std::vector<std::string> { "../glow" });
     keditor::Project game;
     std::string error;
-    ASSERT_TRUE(keditor::Project::Create(root / "game", "game", game, error, 'k', false, { root / "glow", root / "bright", root / "old" })) << error;
+    ASSERT_TRUE(keditor::Project::Create(root / "game", "game", game, error, false, { root / "glow", root / "bright", root / "old" })) << error;
     std::vector<std::string> problems;
     EXPECT_EQ(game.Imported(&problems).size(), 3u) << "each is imported, and what is wrong with it said";
     const auto said = [&](const std::string& what) { return std::ranges::any_of(problems, [&](const std::string& p) { return p.find(what) != std::string::npos; }); };
@@ -4364,7 +4346,7 @@ TEST_F(EditorTest, ModulesSayWhatTheyAreMadeForAndTheEnginesAreByName) {
     const auto filters = keditor::Project::OfficialModules() / "filters";
     ASSERT_TRUE(std::filesystem::exists(filters / "project.json")) << filters.generic_string();
     EXPECT_EQ(game.Reference(filters), "@modules/filters");
-    ASSERT_TRUE(Session().OpenProject(root / "kotlin")) << Session().Status();
+    ASSERT_TRUE(Session().OpenProject(root / "plain")) << Session().Status();
     ASSERT_TRUE(Session().ImportModule(filters)) << Session().Status();
     EXPECT_TRUE(std::ranges::contains(Session().CurrentProject().modules, std::string("@modules/filters")));
     EXPECT_TRUE(std::ranges::contains(Doc().Functions(), std::string("Sharpen"))) << "its functions are the project's";

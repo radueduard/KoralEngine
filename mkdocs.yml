@@ -5,7 +5,7 @@
 #   mkdocs serve            # http://127.0.0.1:8000, rebuilt as a page is saved
 #   mkdocs build --strict   # what the workflow does: a broken link fails it
 site_name: Koral Engine
-site_description: A graphics-programming engine on the Koral framework — an ECS, C# and Kotlin scripts, and render passes drawn in a node editor.
+site_description: A graphics-programming engine on the Koral framework — an ECS, Kotlin scripts, and render passes drawn in a node editor.
 site_url: https://radueduard.github.io/KoralEngine/
 repo_url: https://github.com/radueduard/KoralEngine
 repo_name: radueduard/KoralEngine

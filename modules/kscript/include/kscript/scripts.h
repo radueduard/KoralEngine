@@ -1,8 +1,8 @@
 //
 // kscript: scripts, as the engine sees them. A script type is a component whose data the world keeps and whose
 // behaviour is a set of functions called on each one: when it is made, each frame while it is switched on, when it
-// goes. Which language the functions are written in is nothing to this — C#, Kotlin and a test all hand it plain
-// function pointers.
+// goes. What the functions are written in is nothing to this: Kotlin's host and a test both hand it plain function
+// pointers.
 //
 // It needs kecs and nothing else.
 //

@@ -316,18 +316,17 @@ TEST(Scripts, ATextFieldIsTextWhereverItsEntityGoes) {
     kecs::World world;
     kscript::Scripts scripts(world);
     const auto declared = kscript::Declare(R"(
-public sealed class Sign : Script
-{
-    public string Words = "hello, \"you\"";
-    public float Size = 2f;
-    public string Empty;
+class Sign : Script() {
+    var words = "hello, \"you\""
+    var size = 2f
+    var empty = ""
 }
-)", false, "Sign.cs");
+)", "Sign.kt");
     ASSERT_TRUE(declared.problems.empty()) << declared.problems.front();
     ASSERT_EQ(declared.types.size(), 1u);
     const kscript::ScriptType& type = declared.types.front();
-    const auto* words = std::ranges::find_if(type.fields, [](const kecs::FieldDescription& f) { return f.name == "Words"; }) != type.fields.end()
-                            ? &*std::ranges::find_if(type.fields, [](const kecs::FieldDescription& f) { return f.name == "Words"; }) : nullptr;
+    const auto* words = std::ranges::find_if(type.fields, [](const kecs::FieldDescription& f) { return f.name == "words"; }) != type.fields.end()
+                            ? &*std::ranges::find_if(type.fields, [](const kecs::FieldDescription& f) { return f.name == "words"; }) : nullptr;
     ASSERT_NE(words, nullptr);
     EXPECT_EQ(words->type, "string");
     EXPECT_EQ(words->size, sizeof(std::string));
@@ -341,29 +340,28 @@ public sealed class Sign : Script
 
     const kecs::Entity one = world.Create();
     world.Add(one, sign);
-    EXPECT_EQ(text(one, "Words"), "hello, \"you\"") << "as its source says";
-    EXPECT_EQ(text(one, "Empty"), "");
+    EXPECT_EQ(text(one, "words"), "hello, \"you\"") << "as its source says";
+    EXPECT_EQ(text(one, "empty"), "");
     // Longer than fits inside a string's own bytes: on the heap, and moved with it.
     auto* data = static_cast<std::byte*>(world.Mutable(one, sign));
-    *reinterpret_cast<std::string*>(data + world.Describe(sign).FindField("Words")->offset) = std::string(200, 'x');
+    *reinterpret_cast<std::string*>(data + world.Describe(sign).FindField("words")->offset) = std::string(200, 'x');
     for (int i = 0; i < 40; ++i) world.Add(world.Create(), sign);      // more of them: the column grows, and moves what it holds
     world.Add(one, world.Register(kecs::ComponentDescription { .name = "Tag" }));        // another archetype
-    EXPECT_EQ(text(one, "Words"), std::string(200, 'x')) << "moved as text";
+    EXPECT_EQ(text(one, "words"), std::string(200, 'x')) << "moved as text";
 
     // Loaded again with another field: the text kept.
     const auto again = kscript::Declare(R"(
-public sealed class Sign : Script
-{
-    public string Words = "hello";
-    public int Lines = 3;
+class Sign : Script() {
+    var words = "hello"
+    var lines = 3
 }
-)", false, "Sign.cs");
+)", "Sign.kt");
     ASSERT_TRUE(again.problems.empty());
     ASSERT_EQ(scripts.Register(again.types.front()), sign);
-    EXPECT_EQ(text(one, "Words"), std::string(200, 'x')) << "kept over the reload";
+    EXPECT_EQ(text(one, "words"), std::string(200, 'x')) << "kept over the reload";
     const kecs::Entity two = world.Create();
     world.Add(two, sign);
-    EXPECT_EQ(text(two, "Words"), "hello") << "a new one starts as the source says now";
+    EXPECT_EQ(text(two, "words"), "hello") << "a new one starts as the source says now";
     world.Destroy(one);
     world.Destroy(two);
 }
@@ -372,13 +370,12 @@ public sealed class Sign : Script
 // Camera, before anything that is one is there, gives its near and far, not zeros. Nothing can be given one all the same.
 TEST(Scripts, AKindStartsAsItsSourceSays) {
     const auto declared = kscript::Declare(R"(
-        public abstract class Lens : Data
-        {
-            public float near = 0.1f;
-            public float far = 100f;
+        abstract class Lens : Data() {
+            var near = 0.1f
+            var far = 100f
         }
-        public sealed class Wide : Lens { public float fieldOfView = 60f; }
-    )", false, "Lens.cs");
+        class Wide : Lens() { var fieldOfView = 60f }
+    )", "Lens.kt");
     ASSERT_EQ(declared.types.size(), 2u);
     kecs::World world;
     kscript::Scripts scripts(world);

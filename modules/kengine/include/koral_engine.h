@@ -1,6 +1,6 @@
 /*
- * Koral Engine's C interface: a scene's entities and components, the nodes of its graph, and scripts. What the C#
- * and Kotlin layers are written on, and what any other language's would be.
+ * Koral Engine's C interface: a scene's entities and components, the nodes of its graph, and scripts. What the
+ * Kotlin layer is written on, and what any other language's would be.
  *
  * It goes with koral_c.h, the framework's: a scene is opened through that (the engine's scenes are "Play" and
  * "Editor", in this library), and its frame graph is what finds the engine's side of it here:
@@ -51,7 +51,7 @@ typedef struct KecsEntity {
 KENGINE_API const char* kengine_last_error(void);
 /**
  * Where the engine's own package is: the folder whose `scripts` are every project's — the scene's Camera, its lights,
- * its Sky — as C# and Kotlin sources. A host compiles them with a project's own scripts.
+ * its Sky — as Kotlin sources. A host compiles them with a project's own scripts.
  */
 KENGINE_API const char* kengine_package_directory(void);
 

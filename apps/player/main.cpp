@@ -3,8 +3,8 @@
 // a buffer (or any .bin) as its bytes; the screenshot, the window as it is shown — what the scripts show over it too.
 // A scene that shows nothing — no Screen, no ScreenFramebuffer, in its graph or a function it calls — runs with no window
 // and no display (a server's): offscreen, `--rate` frames a second (60), until it is stopped.
-// The same scene, run by the same code, as the editor shows in its Scene panel — its project's scripts, in C# or in
-// Kotlin, run inside this program (khost), as they do in the editor.
+// The same scene, run by the same code, as the editor shows in its Scene panel — its project's scripts run
+// inside this program (khost), as they do in the editor.
 
 #include <algorithm>
 #include <charconv>

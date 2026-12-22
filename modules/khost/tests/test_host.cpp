@@ -1,5 +1,5 @@
-// khost: what finds and starts .NET and a JVM in this process. Each test is a process of its own (ctest runs them so),
-// which a runtime needs: neither can be started twice in one.
+// khost: what finds and starts a JVM in this process. Each test is a process of its own (ctest runs them so), which a
+// JVM needs: it cannot be started twice in one.
 
 #include "../src/runtime.h"
 
@@ -10,7 +10,7 @@
 
 namespace fs = std::filesystem;
 
-// The folder this program is in: where the runtimes' layers are looked for, beside it.
+// The folder this program is in: where the engine's Kotlin layer is looked for, beside it.
 TEST(Platform, TheProgramsFolderIsWhereItIs)
 {
     const fs::path here = khost::detail::ProgramDirectory();
@@ -59,35 +59,14 @@ TEST(Platform, TheEnginesInterfaceIsFoundInTheProgram)
     EXPECT_EQ(khost_symbol("khost_no_such_symbol"), nullptr);
 }
 
-// Shipped (KORAL_ENGINE_SHIP_RUNTIMES): a .NET and a JRE beside the program, laid out as khost looks for them first.
-TEST(Runtimes, TheShippedOnesAreWhereTheyAreLookedForFirst)
+// Shipped (KORAL_ENGINE_SHIP_RUNTIMES): a JRE beside the program, laid out as khost looks for it first.
+TEST(Runtimes, TheShippedOneIsWhereItIsLookedForFirst)
 {
 #ifndef KHOST_TEST_SHIPPED
-    GTEST_SKIP() << "this build ships no runtimes";
+    GTEST_SKIP() << "this build ships no runtime";
 #else
     const fs::path here = khost::detail::ProgramDirectory();
-    std::error_code ignored;
-    bool fxr = false, runtime = false;
-    for (const auto& entry : fs::directory_iterator(here / "dotnet" / "host" / "fxr", ignored)) fxr = fxr || fs::exists(entry.path() / "hostfxr.dll") || fs::exists(entry.path() / "libhostfxr.so");
-    for (const auto& entry : fs::directory_iterator(here / "dotnet" / "shared" / "Microsoft.NETCore.App", ignored)) runtime = runtime || fs::exists(entry.path() / "System.Private.CoreLib.dll");
-    EXPECT_TRUE(fxr) << "hostfxr, in dotnet/host/fxr/<version>";
-    EXPECT_TRUE(runtime) << "the runtime, in dotnet/shared/Microsoft.NETCore.App/<version>";
     EXPECT_TRUE(fs::exists(here / "jre" / "bin" / "server" / "jvm.dll") || fs::exists(here / "jre" / "lib" / "server" / "libjvm.so")) << "a JVM, in jre/";
-#endif
-}
-
-// .NET starts, once, where the build put the engine's C# layer — and asked again, is the same.
-TEST(Runtimes, DotnetStartsWithTheEnginesLayer)
-{
-#ifndef KHOST_TEST_DOTNET
-    GTEST_SKIP() << "this build has no C# layer";
-#else
-    khost::detail::SetVariable("KORAL_ENGINE_DOTNET", KHOST_TEST_DOTNET);
-    std::string error;
-    khost::Runtime* dotnet = khost::Dotnet(error);
-    ASSERT_NE(dotnet, nullptr) << error;
-    std::string again;
-    EXPECT_EQ(khost::Dotnet(again), dotnet) << "one .NET a process";
 #endif
 }
 

@@ -51,12 +51,10 @@ namespace keditor
         }
     }
 
-    std::string Project::LanguageName(const char language) { return language == 'k' ? "kotlin" : language == 'c' ? "csharp" : std::string(); }
-
     namespace {
         /**
          * Whether a script's file declares Data — material kinds among it — and nothing else: read from the file, with nothing to run,
-         * so that it is no reason for a project to need its scripts' runner. Kept by when the file was written, as this is
+         * so that it is no reason to start what runs scripts. Kept by when the file was written, as this is
          * asked often.
          */
         bool OnlyData(const std::filesystem::path& file)
@@ -67,38 +65,31 @@ namespace keditor
             const auto written = std::filesystem::last_write_time(file, ignored);
             if (const auto it = kept.find(file); it != kept.end() && it->second.written == written) return it->second.only;
             const auto declared = kscript::DeclareFiles(file);
-            const bool only = !declared.types.empty() && std::ranges::all_of(declared.types, [](const kscript::ScriptType& type) { return type.data; });
+            const bool only = !declared.types.empty() && declared.conditions.empty() && std::ranges::all_of(declared.types, [](const kscript::ScriptType& type) { return type.data; });
             kept[file] = { written, only };
             return only;
         }
     }
 
-    char Project::Language() const
+    bool Project::HasScripts() const
     {
-        if (scripts == "kotlin") return 'k';
-        if (scripts == "csharp") return 'c';
         std::error_code ignored;
-        bool kotlin = false, csharp = false;
-        for (const auto& entry : std::filesystem::directory_iterator(directory / "scripts", ignored)) {
-            const auto ending = entry.path().extension();
-            if ((ending != ".kt" && ending != ".cs") || OnlyData(entry.path())) continue;
-            kotlin = kotlin || ending == ".kt";
-            csharp = csharp || ending == ".cs";
-        }
-        return kotlin ? 'k' : csharp ? 'c' : 0;
+        const auto runs = [&](const std::filesystem::path& folder) {
+            for (const auto& entry : std::filesystem::directory_iterator(folder / "scripts", ignored))
+                if (entry.path().extension() == ".kt" && !OnlyData(entry.path())) return true;
+            return false;
+        };
+        return runs(directory) || std::ranges::any_of(ImportedDirectories(), runs);
     }
 
-    std::vector<std::filesystem::path> Project::ScriptsInAnotherLanguage() const
+    std::vector<std::filesystem::path> Project::CSharpScripts() const
     {
-        std::vector<std::filesystem::path> others;
-        const char language = Language();
-        if (language == 0) return others;
-        const char* other = language == 'k' ? ".cs" : ".kt";
+        std::vector<std::filesystem::path> found;
         std::error_code ignored;
         for (const auto& entry : std::filesystem::directory_iterator(directory / "scripts", ignored))
-            if (entry.path().extension() == other) others.push_back(entry.path());
-        std::ranges::sort(others);
-        return others;
+            if (entry.path().extension() == ".cs") found.push_back(entry.path());
+        std::ranges::sort(found);
+        return found;
     }
 
     bool Project::Save(std::string& error) const
@@ -131,21 +122,19 @@ namespace keditor
         // A module says so; and what it, or a project, imports.
         std::string imports;
         for (const auto& module : modules) imports += std::format("{}{}", imports.empty() ? "" : ", ", kecs::json::Quote(module));
-        out << std::format("{{\n  \"koral-engine-project\": 1,\n  \"name\": {},{}\n  \"scenes\": [{}],\n  \"start\": {}{}{}{}{}\n}}\n",
+        out << std::format("{{\n  \"koral-engine-project\": 1,\n  \"name\": {},{}\n  \"scenes\": [{}],\n  \"start\": {}{}{}{}\n}}\n",
                            kecs::json::Quote(name), module ? std::format("\n  \"kind\": \"module\",\n  \"library\": {},", library) : std::string(), list, kecs::json::Quote(start),
-                           scripts.empty() ? std::string() : std::format(",\n  \"scripts\": {}", kecs::json::Quote(scripts)),
                            imports.empty() ? std::string() : std::format(",\n  \"modules\": [{}]", imports), textures, materials);
         return true;
     }
 
-    bool Project::Create(const std::filesystem::path& directory, std::string name, Project& out, std::string& error, const char language,
-                         const bool module, const std::vector<std::filesystem::path>& modules)
+    bool Project::Create(const std::filesystem::path& directory, std::string name, Project& out, std::string& error, const bool module,
+                         const std::vector<std::filesystem::path>& modules)
     {
         if (std::filesystem::exists(directory / "project.json")) { error = std::format("there is a project in '{}' already", directory.string()); return false; }
         // A module's one scene is for trying it out: what imports it never sees it.
         const std::string scene = module ? "test" : "main";
         out = Project { directory, std::move(name), { scene }, scene };
-        out.scripts = LanguageName(language);
         out.module = module;
         if (module) out.library = LibraryVersion();
         for (const auto& imported : modules) out.modules.push_back(out.Reference(imported));
@@ -178,7 +167,6 @@ namespace keditor
         std::error_code ignored;
         const auto canonical = [&](const std::filesystem::path& folder) { return std::filesystem::weakly_canonical(std::filesystem::absolute(folder, ignored), ignored); };
         seen.push_back(canonical(directory));
-        const char language = Language();
         // Each one's modules after it, depth first: the nearest first, and each once however many import it.
         const std::function<void(const Project&)> visit = [&](const Project& from) {
             for (const auto& reference : from.modules) {
@@ -190,11 +178,8 @@ namespace keditor
                 std::string error;
                 if (!Open(whole, module, error)) { say(std::format("{} imports '{}', which is not there: {}", from.name, reference, error)); continue; }
                 if (!module.module) { say(std::format("{} imports {}, which is a project: only a module is imported", from.name, module.name)); continue; }
-                if (const char theirs = module.Language(); theirs != 0 && language != 0 && theirs != language) {
-                    say(std::format("{} imports {}, whose scripts are in {}: {}'s are in {}", from.name, module.name, theirs == 'k' ? "Kotlin" : "C#", name,
-                                    language == 'k' ? "Kotlin" : "C#"));
-                    continue;
-                }
+                if (!module.CSharpScripts().empty())
+                    say(std::format("{} imports {}, which has scripts in C#: nothing runs them, the engine's scripts are Kotlin", from.name, module.name));
                 if (module.library != LibraryVersion())
                     say(module.library == 0 ? std::format("{} says no version of the shader library it was made for: this engine's is {}", module.name, LibraryVersion())
                                             : std::format("{} was made for version {} of the shader library, and this engine's is {}: its shaders may not build",
@@ -252,7 +237,6 @@ namespace keditor
         if (const auto* scenes = file.Find("scenes"))
             for (const auto& scene : scenes->items) out.scenes.push_back(scene.string);
         if (const auto* start = file.Find("start")) out.start = start->string;
-        if (const auto* scripts = file.Find("scripts")) out.scripts = scripts->string;
         if (const auto* kind = file.Find("kind")) out.module = kind->string == "module";
         if (const auto* library = file.Find("library"); library && library->kind == kecs::json::Value::Kind::eNumber) out.library = static_cast<int>(library->number);
         if (const auto* modules = file.Find("modules"))

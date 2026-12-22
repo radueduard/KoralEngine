@@ -86,7 +86,7 @@ if(Koral_FOUND)
             return()
         endif()
         koral_copy_runtime_dlls(${program})
-        file(GLOB runtime "${KORAL_ENGINE_SDK}/bin/*.bin" "${KORAL_ENGINE_SDK}/bin/*.manifest")
+        file(GLOB runtime "${KORAL_ENGINE_SDK}/bin/*.bin")
         # Linked again when the SDK is staged again, so that what is copied after the link is the SDK's as it is now, not
         # what was beside the program before.
         file(GLOB sdkLibraries CONFIGURE_DEPENDS "${KORAL_ENGINE_SDK}/bin/*.dll" "${KORAL_ENGINE_SDK}/bin/modules/*.dll")
@@ -114,43 +114,6 @@ if(Koral_FOUND)
     add_subdirectory(modules/kgraph)
     add_subdirectory(modules/keditor)
     add_subdirectory(modules/kengine)
-
-    # Scripts in C#: the engine's C# layer, and what koral-editor and koral-play start .NET with to run a project's
-    # scripts inside them (Koral.Engine.Host), in dotnet/ beside them. Built where there is a .NET SDK and the Koral
-    # SDK has its C# assemblies.
-    find_program(KORAL_ENGINE_DOTNET dotnet)
-    if(KORAL_ENGINE_DOTNET AND EXISTS "${KORAL_ENGINE_SDK}/lib/koral-dotnet/Koral.dll")
-        set(KORAL_ENGINE_DOTNET_OUT "${CMAKE_BINARY_DIR}/dotnet")
-        file(GLOB_RECURSE KORAL_ENGINE_CS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/bindings/csharp/*.cs" "${CMAKE_SOURCE_DIR}/bindings/csharp/*.csproj")
-        list(FILTER KORAL_ENGINE_CS EXCLUDE REGEX "/(bin|obj)/")
-        add_custom_command(OUTPUT "${KORAL_ENGINE_DOTNET_OUT}/Koral.Engine.Host.dll" "${KORAL_ENGINE_DOTNET_OUT}/Koral.Engine.Tests.dll"
-            COMMAND ${KORAL_ENGINE_DOTNET} build "${CMAKE_SOURCE_DIR}/bindings/csharp/Koral.Engine.Host/Koral.Engine.Host.csproj"
-                    "-p:KoralSdk=${KORAL_ENGINE_SDK}" -o "${KORAL_ENGINE_DOTNET_OUT}" --nologo -v quiet
-            COMMAND ${KORAL_ENGINE_DOTNET} build "${CMAKE_SOURCE_DIR}/bindings/csharp/Koral.Engine.Tests/Koral.Engine.Tests.csproj"
-                    "-p:KoralSdk=${KORAL_ENGINE_SDK}" -o "${KORAL_ENGINE_DOTNET_OUT}" --nologo -v quiet
-            # Up to date for what is below, though nothing of the engine's needed compiling again.
-            COMMAND ${CMAKE_COMMAND} -E touch "${KORAL_ENGINE_DOTNET_OUT}/Koral.Engine.Host.dll" "${KORAL_ENGINE_DOTNET_OUT}/Koral.Engine.Tests.dll"
-            # The SDK's assemblies too: they are copied beside the host, and a script is compiled against them.
-            DEPENDS ${KORAL_ENGINE_CS} "${KORAL_ENGINE_SDK}/lib/koral-dotnet/Koral.dll"
-                    "${KORAL_ENGINE_SDK}/lib/koral-dotnet/Koral.UI.dll" "${KORAL_ENGINE_SDK}/lib/koral-dotnet/Koral.Net.dll"
-            COMMENT "Building the engine's C# layer"
-            VERBATIM)
-        add_custom_target(koral-engine-dotnet ALL DEPENDS "${KORAL_ENGINE_DOTNET_OUT}/Koral.Engine.Host.dll" koral-engine)
-        # Beside the assemblies, where they look for it.
-        add_custom_command(TARGET koral-engine-dotnet POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:koral-engine>" "${KORAL_ENGINE_DOTNET_OUT}/")
-        if(KORAL_ENGINE_BUILD_TESTS)
-            add_test(NAME CSharp.Scripts COMMAND ${KORAL_ENGINE_DOTNET} "${KORAL_ENGINE_DOTNET_OUT}/Koral.Engine.Tests.dll")
-            set_tests_properties(CSharp.Scripts PROPERTIES ENVIRONMENT "KORAL_SDK=${KORAL_ENGINE_SDK};DOTNET_MODIFIABLE_ASSEMBLIES=debug")
-            # E6's gate in C#, on the project the engine's own gate saves.
-            add_test(NAME CSharp.ShadowGate COMMAND ${KORAL_ENGINE_DOTNET} "${KORAL_ENGINE_DOTNET_OUT}/Koral.Engine.Tests.dll" shadow "${CMAKE_BINARY_DIR}/shadow-project")
-            set_tests_properties(CSharp.ShadowGate PROPERTIES ENVIRONMENT "KORAL_SDK=${KORAL_ENGINE_SDK}" FIXTURES_REQUIRED shadow_project
-                RESOURCE_LOCK shadow_project)     # it writes the project's scripts: the Kotlin gate opens the project too
-        endif()
-        message(STATUS "C# scripts: building the engine's C# layer, which koral-editor and koral-play run them with")
-    else()
-        message(STATUS "C# scripts: not built (no dotnet, or a Koral SDK without its C# assemblies)")
-    endif()
 
     # Scripts in Kotlin: the engine's Kotlin library, published as a Maven artifact for a project's scripts to depend
     # on. Built where there is a JDK 25 (KORAL_ENGINE_JAVA_HOME, JAVA_HOME, or ~/.local/jdk) and the Koral SDK has
@@ -202,33 +165,11 @@ if(Koral_FOUND)
     else()
         message(STATUS "Kotlin scripts: not built (no JDK 25, or a Koral SDK without its Kotlin libraries)")
     endif()
-    # The runtimes a project's scripts run on, beside the programs, for a machine that has neither: .NET's — the newest
-    # 10 there is where `dotnet` is — in dotnet/ (host/fxr and shared/Microsoft.NETCore.App, beside the engine's own
-    # assemblies), and a JRE of the JDK's in jre/ (jlink: what the engine's Kotlin layer and Kotlin's compiler need).
-    # khost looks in both first. About 150 MB, so asked for: -DKORAL_ENGINE_SHIP_RUNTIMES=ON.
-    option(KORAL_ENGINE_SHIP_RUNTIMES "Put a .NET runtime in dotnet/ and a JRE in jre/ beside the programs" OFF)
+    # What a project's scripts run on, beside the programs, for a machine that has no Java: a JRE of the JDK's in jre/
+    # (jlink: what the engine's Kotlin layer and Kotlin's compiler need). khost looks there first. About 95 MB, so asked
+    # for: -DKORAL_ENGINE_SHIP_RUNTIMES=ON.
+    option(KORAL_ENGINE_SHIP_RUNTIMES "Put a JRE in jre/ beside the programs" OFF)
     if(KORAL_ENGINE_SHIP_RUNTIMES)
-        if(KORAL_ENGINE_DOTNET)
-            get_filename_component(KORAL_ENGINE_DOTNET_ROOT "${KORAL_ENGINE_DOTNET}" DIRECTORY)
-            file(GLOB fxrs LIST_DIRECTORIES true "${KORAL_ENGINE_DOTNET_ROOT}/host/fxr/10.*")
-            file(GLOB runtimes LIST_DIRECTORIES true "${KORAL_ENGINE_DOTNET_ROOT}/shared/Microsoft.NETCore.App/10.*")
-            list(SORT fxrs COMPARE NATURAL ORDER DESCENDING)
-            list(SORT runtimes COMPARE NATURAL ORDER DESCENDING)
-            if(fxrs AND runtimes)
-                list(GET fxrs 0 fxr)
-                list(GET runtimes 0 runtime)
-                get_filename_component(fxrVersion "${fxr}" NAME)
-                get_filename_component(runtimeVersion "${runtime}" NAME)
-                add_custom_target(koral-engine-dotnet-runtime ALL
-                    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${fxr}" "${CMAKE_BINARY_DIR}/dotnet/host/fxr/${fxrVersion}"
-                    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${runtime}" "${CMAKE_BINARY_DIR}/dotnet/shared/Microsoft.NETCore.App/${runtimeVersion}"
-                    COMMENT "Shipping .NET ${runtimeVersion} in dotnet/"
-                    VERBATIM)
-                message(STATUS "Runtimes: .NET ${runtimeVersion} shipped in dotnet/")
-            else()
-                message(WARNING "KORAL_ENGINE_SHIP_RUNTIMES: no .NET 10 runtime beside ${KORAL_ENGINE_DOTNET}")
-            endif()
-        endif()
         if(KORAL_ENGINE_JAVA_HOME AND EXISTS "${KORAL_ENGINE_JAVA_HOME}/bin/jlink${CMAKE_EXECUTABLE_SUFFIX}")
             set(jreModules java.base,java.desktop,java.instrument,java.logging,java.management,java.rmi,java.scripting,jdk.compiler,jdk.unsupported,jdk.zipfs)
             add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/jre/release"
@@ -245,7 +186,7 @@ if(Koral_FOUND)
     add_subdirectory(modules/khost)     # after the JDK is known: its JNI headers are what Kotlin is run with
 
     if(KORAL_ENGINE_BUILD_TESTS)
-        # The gate's project, made by the engine's own gate: what the C# and Kotlin gates open.
+        # The gate's project, made by the engine's own gate: what the Kotlin gate opens.
         add_test(NAME Shadow.Project COMMAND kengine_tests "--gtest_filter=ShadowGate.*")
         set_tests_properties(Shadow.Project PROPERTIES FIXTURES_SETUP shadow_project RESOURCE_LOCK shadow_project)
     endif()
@@ -258,11 +199,9 @@ if(Koral_FOUND)
         target_include_directories(${app} PRIVATE apps)
         set_target_properties(${app} PROPERTIES ENABLE_EXPORTS ON)
         # What a project's scripts are run with, beside them: built with them.
-        foreach(layer koral-engine-dotnet koral-engine-kotlin)
-            if(TARGET ${layer})
-                add_dependencies(${app} ${layer})
-            endif()
-        endforeach()
+        if(TARGET koral-engine-kotlin)
+            add_dependencies(${app} koral-engine-kotlin)
+        endif()
     endforeach()
     # The project either opens when it is given none: Forward+, made with nodes, in the projects folder (forward-plus).
     foreach(app koral-editor koral-play)
@@ -274,26 +213,20 @@ if(Koral_FOUND)
     # A release: the programs and everything they run with, in one folder for another Windows PC.
     include(cmake/Release.cmake)
 
-    # khost, as the apps are linked with it: what finds and starts .NET and a JVM, each test a process of its own.
+    # khost, as the apps are linked with it: what finds and starts a JVM, each test a process of its own.
     if(KORAL_ENGINE_BUILD_TESTS)
         add_executable(khost_tests modules/khost/tests/test_host.cpp)
         target_link_libraries(khost_tests PRIVATE khost kengine-capi GTest::gtest GTest::gtest_main)
         set_target_properties(khost_tests PROPERTIES ENABLE_EXPORTS ON)
-        if(TARGET koral-engine-dotnet)
-            add_dependencies(khost_tests koral-engine-dotnet)
-            target_compile_definitions(khost_tests PRIVATE KHOST_TEST_DOTNET="${CMAKE_BINARY_DIR}/dotnet")
-        endif()
         if(TARGET koral-engine-kotlin)
             add_dependencies(khost_tests koral-engine-kotlin)
             target_compile_definitions(khost_tests PRIVATE KHOST_TEST_KOTLIN="${CMAKE_BINARY_DIR}/kotlin")
         endif()
         if(KORAL_ENGINE_SHIP_RUNTIMES)
             target_compile_definitions(khost_tests PRIVATE KHOST_TEST_SHIPPED)
-            foreach(shipped koral-engine-dotnet-runtime koral-engine-jre)
-                if(TARGET ${shipped})
-                    add_dependencies(khost_tests ${shipped})
-                endif()
-            endforeach()
+            if(TARGET koral-engine-jre)
+                add_dependencies(khost_tests koral-engine-jre)
+            endif()
         endif()
         koral_engine_runtime(khost_tests)
         gtest_discover_tests(khost_tests DISCOVERY_MODE PRE_TEST)
@@ -302,12 +235,10 @@ else()
     message(STATUS "Koral not found (set CMAKE_PREFIX_PATH to an SDK): building kecs alone")
 endif()
 
-# Where this build's C# assemblies are, for the editor to name in the project of a project's C# scripts that an editor
-# of code reads. A build's own paths: an installed editor would be told another way.
+# Where this build's Kotlin libraries, the Gradle wrapper and the JDK are, for the Gradle description of a project's
+# scripts that an editor of code reads. A build's own paths: an installed editor would be told another way.
 if(TARGET keditor)
     target_compile_definitions(keditor PRIVATE
-        KEDITOR_DOTNET="${CMAKE_BINARY_DIR}/dotnet"
-        # And its Kotlin libraries, the Gradle wrapper and the JDK, for the Gradle description of a project's Kotlin scripts.
         KEDITOR_KOTLIN="${CMAKE_BINARY_DIR}/kotlin"
         KEDITOR_GRADLE_WRAPPER="${CMAKE_SOURCE_DIR}/bindings/kotlin"
         KEDITOR_JAVA_HOME="${KORAL_ENGINE_JAVA_HOME}"

@@ -115,7 +115,7 @@ namespace kasset
         /**
          * @brief What an old reference names, as a Reference: `@textures/wall.png`, `@sponza/Sponza.gltf#3`,
          *        `@sponza/Sponza.gltf#material:2`, `$cube`, `material:Gold`, `shader:lit`, `shader:lit#vertex`,
-         *        `script:Spin.cs`, `prefab:Tree.prefab`, `scene:main`. Nothing for one that names no asset of the
+         *        `script:Spin.kt`, `prefab:Tree.prefab`, `scene:main`. Nothing for one that names no asset of the
          *        project's (a file outside it, a mesh a script made) or is no old reference. A part it names is
          *        given an ID when it has none.
          */

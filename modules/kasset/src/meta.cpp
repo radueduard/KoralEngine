@@ -58,7 +58,7 @@ namespace kasset
         if (std::ranges::contains(models, extension)) return Kind::eModel;
         if (std::ranges::contains(textures, extension)) return Kind::eTexture;
         if (extension == ".slang") return Kind::eShader;
-        if (extension == ".cs" || extension == ".kt") return Kind::eScript;
+        if (extension == ".kt") return Kind::eScript;
         if (extension == ".prefab") return Kind::ePrefab;
         if (extension == ".kfunc") return Kind::eFunction;
         if (extension == ".kmat") return Kind::eMaterial;

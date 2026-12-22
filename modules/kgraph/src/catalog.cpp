@@ -437,7 +437,7 @@ namespace kgraph
                 { "SpotShadows", "spot spotlight cone shadow map matrices torch flashlight" },
                 { "ImageFile", "texture picture png jpg hdr environment map load import asset" },
                 { "Script", "fill init initial data cpu generate noise table lut bytes texels code" },
-                { "ScriptPass", "script code record commands dispatch loop kotlin csharp custom pass" },
+                { "ScriptPass", "script code record commands dispatch loop kotlin custom pass" },
                 { "Repeat", "loop for each times iterate count mip chain" }, { "Previous", "loop last turn before feedback chain" },
                 { "Element", "loop index pick one turn result" }, { "Note", "comment text label remark annotate" }, { "Switch", "branch choose select if either option toggle" }, { "DebugView", "debug view visualize visualise buffer inspect scene view editor heat" },
                 { "ShaderBuffer", "ssbo struct storage structured uniform constant buffer map fields entities array lights" },

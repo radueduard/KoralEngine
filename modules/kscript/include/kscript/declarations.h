@@ -1,8 +1,8 @@
 //
-// kscript: a script's component as its source declares it, read without running the script. A C# class that is a
-// Script, or a Kotlin one, has its public fields (public vars) laid out as the language's host lays them out, and what
-// each is initialised to as the component's starting value. So the engine knows a project's components — and its own
-// package's, the scene's camera and lights — whether or not anything runs the scripts.
+// kscript: a script's component as its source declares it, read without running the script. A Kotlin class that is a
+// script has its public vars laid out as its host lays them out, and what each is initialised to as the component's
+// starting value. So the engine knows a project's components — and its own package's, the scene's camera and lights —
+// whether or not anything runs the scripts.
 //
 
 #pragma once
@@ -22,7 +22,7 @@ namespace kscript
     struct DeclaredConditions {
         std::string name;                   ///< The class's: what each of its conditions is named under, `<name>.<function>`.
         std::string file;                   ///< The file it is declared in, as it was read; empty for one read from a string.
-        std::vector<std::string> functions; ///< Each [Condition(N)] function's name, in the order it declares them.
+        std::vector<std::string> functions; ///< Each @Condition(N) function's name, in the order it declares them.
     };
 
     /** @brief What a script source declares: a type for each class that is a Script, and what could not be read. */
@@ -33,21 +33,20 @@ namespace kscript
     };
 
     /**
-     * @brief The script types @p source declares, read as C# when @p kotlin is false and Kotlin when it is. A class is a
-     *        Script's when it derives from Setup (or, as one was written before it, Script or GraphicsScript); abstract ones are none. One that derives from
+     * @brief The script types @p source, which is Kotlin, declares. A class is a script's when it derives from Setup (or,
+     *        as one was written before it, Script or GraphicsScript); abstract ones are none. One that derives from
      *        ResourceScript makes resources (ScriptType::makesResources), and is no component: its fields of a resource
-     *        type — `public Image Height = new(format: "eR32_SFLOAT", width: 256, height: 256);`, Kotlin's
-     *        `val height = Image(format = "eR32_SFLOAT", width = 256, height = 256)` — are what it makes, each
+     *        type — `val height = Image(format = "eR32_SFLOAT", width = 256, height = 256)` — are what it makes, each
      *        argument one of what it is made with (`width`, `height` and `depth` its extent's). Its component is named for
      *        the class, or for its ScriptName. A field's starting value is understood when it is a number, true or
      *        false, or a vector, quaternion or matrix made of numbers; anything else starts at zero, and is said.
      *        One that derives from Material is a material kind (ScriptType::material): its Texture fields come first,
-     *        each starting as the picture it is given (`"@textures/ramp.png"`, `Texture.White`, `Texture.Normal`).
-     *        A field's `[Choices("A", "B")]` names what a whole number of it is.
+     *        each starting as the picture it is given (`Texture("@textures/ramp.png")`, `Texture.White`, `Texture.Normal`).
+     *        A property's `@Choices("A", "B")` names what a whole number of it is.
      * @param file What is said of a problem as where it is.
      */
-    [[nodiscard]] Declarations Declare(std::string_view source, bool kotlin, std::string_view file = {});
-    /** @brief The script types of a file (`.cs` or `.kt`), or of every such file under a folder, in the order of their paths. */
+    [[nodiscard]] Declarations Declare(std::string_view source, std::string_view file = {});
+    /** @brief The script types of a file, or of every `.kt` file under a folder, in the order of their paths. */
     [[nodiscard]] Declarations DeclareFiles(const std::filesystem::path& path);
     /** @brief The script types of @p files, read together: a class in one may derive from a class in another. */
     [[nodiscard]] Declarations DeclareFiles(const std::vector<std::filesystem::path>& files);
