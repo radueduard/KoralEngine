@@ -2494,9 +2494,9 @@ TEST_F(EntityTest, EntitiesAreDrawnByMeshletsOfTheirPack) {
     EXPECT_TRUE(is(8, { 0, 0, 0 })) << "and nothing between them";
 }
 
-// The same entities as a scene rays are traced through: a structure for each mesh of their pack, an instance of it
-// where each entity is, InstanceID() its row. A ray a pixel sees each in its colour; one moved, the scene is made again
-// and the rays see it where it went — read by its bindless index, so nothing is built again for it.
+// The same entities as a scene rays are traced through: each mesh of their pack, placed where each entity is,
+// InstanceID() its row. A ray a pixel sees each in its colour; one moved, the rays see it where it went, one given the
+// tag of what is seen through is, and nothing is built again for either.
 TEST_F(EntityTest, EntitiesAreASceneRaysAreTracedThrough) {
     using kgraph::Value;
     if (!kor::Context::SupportsRayTracing()) GTEST_SKIP() << "no ray tracing here";
@@ -2504,6 +2504,9 @@ TEST_F(EntityTest, EntitiesAreASceneRaysAreTracedThrough) {
     kgraph::Runtime& runtime = *scene->runtime;
     const auto cube = runtime.ResourceOf("$cube"), sphere = runtime.ResourceOf("$sphere");
     ASSERT_TRUE(cube && sphere);
+    kecs::ComponentDescription tag;
+    tag.name = "Clear";
+    const kecs::ComponentId clear = world.Register(std::move(tag));
     const std::array<std::pair<std::shared_ptr<kgraph::Resource>, std::vector<float>>, 4> made { {
         { cube, { 1, 0, 0 } }, { sphere, { 0, 1, 0 } }, { cube, { 0, 0, 1 } }, { sphere, { 1, 1, 1 } } } };
     std::vector<kecs::Entity> entities;
@@ -2525,10 +2528,12 @@ TEST_F(EntityTest, EntitiesAreASceneRaysAreTracedThrough) {
         .Set("layout", Value::List { Value::Members { { "name", "place" }, { "type", "eVec4" } }, Value::Members { { "name", "color" }, { "type", "eVec4" } } })
         .Wire("field.color", "tint");
     graph.Add("pack", "MeshPack").Wire("meshes", "meshes", "Mesh.mesh").Set("attributes", Value::List { "POSITION", "NORMAL", "UV" });
-    graph.Add("rays", "RayScene").Wire("meshes", "meshes", "Mesh.mesh").Wire("mesh", "pack", "mesh").Wire("ranges", "pack", "ranges");
+    graph.Add("rays", "RayScene").Wire("meshes", "meshes", "Mesh.mesh").Wire("mesh", "pack", "mesh").Wire("ranges", "pack", "ranges")
+        .Set("masked", "Clear").Set("maskedSurface", "clear");
     graph.Add("tracer", "RayTracingPipeline").Set("raygen.module", "rayScene").Set("raygen.entry", "raygenMain")
-        .Set("miss[0].module", "rayScene").Set("miss[0].entry", "missMain")
-        .Set("hitGroup[0].closestHit.module", "rayScene").Set("hitGroup[0].closestHit.entry", "hitMain")
+        .Set("ray[0].name", "radiance").Set("ray[0].miss.module", "rayScene").Set("ray[0].miss.entry", "missMain")
+        .Set("hit[0].ray", "radiance").Set("hit[0].closestHit.module", "rayScene").Set("hit[0].closestHit.entry", "hitMain")
+        .Set("hit[1].surface", "clear").Set("hit[1].ray", "radiance").Set("hit[1].anyHit.module", "rayScene").Set("hit[1].anyHit.entry", "seenThrough")
         .Wire("param.instances", "instances").Wire("param.scene", "rays", "scene").Wire("param.target", "canvas");
     graph.Add("trace", "TraceRays").Wire("pipeline", "tracer").Wire("size", "canvas", "extent");
     graph.Add("screen", "Screen");
@@ -2550,13 +2555,23 @@ TEST_F(EntityTest, EntitiesAreASceneRaysAreTracedThrough) {
     EXPECT_TRUE(is(8, { 0, 0, 0 })) << "and nothing between them";
 
     // The red cube moved down, out of the row looked at: the rays find it gone, and the pipeline was not made again.
-    const std::uint64_t built = runtime.Status("tracer")->builds;
+    const std::uint64_t built = runtime.Status("tracer")->builds, scenes = runtime.Status("rays")->builds;
     world.SetPosition(entities[0], { -0.75f, 0.8f, 0 });
     for (int i = 0; i < 4; ++i) Frame();
     EXPECT_TRUE(is(4, { 0, 0, 0 })) << "where it was, nothing";
     const auto p = scene->Pixel(4, 29);
     EXPECT_TRUE(p.x > 250 && p.y < 4 && p.z < 4) << "where it went: " << int(p.x) << " " << int(p.y) << " " << int(p.z);
     EXPECT_EQ(runtime.Status("tracer")->builds, built) << "read by its index, nothing of it is built again";
+
+    // The blue cube has the tag now: it is another surface, and the rays pass through it.
+    world.Add(entities[2], clear);
+    for (int i = 0; i < 4; ++i) Frame();
+    EXPECT_TRUE(is(20, { 0, 0, 0 })) << "seen through";
+    EXPECT_TRUE(is(12, { 0, 255, 0 })) << "as it was";
+    world.Remove(entities[2], clear);
+    for (int i = 0; i < 4; ++i) Frame();
+    EXPECT_TRUE(is(20, { 0, 0, 255 })) << "and there again";
+    EXPECT_EQ(runtime.Status("rays")->builds, scenes) << "the scene is one and the same through all of it";
 
     // Every one of them gone: the rays find nothing, not the scene as it was.
     for (const kecs::Entity entity : entities) world.Destroy(entity);
@@ -2592,9 +2607,9 @@ TEST_F(EntityTest, RaysAreShadedByTheirPipelinesOwnMaterial) {
     graph.Add("pack", "MeshPack").Wire("meshes", "solids", "Mesh.mesh").Set("attributes", Value::List { "POSITION", "NORMAL", "UV" });
     graph.Add("rays", "RayScene").Wire("meshes", "solids", "Mesh.mesh").Wire("mesh", "pack", "mesh").Wire("ranges", "pack", "ranges");
     graph.Add("tracer", "RayTracingPipeline").Set("raygen.module", "rayMaterial").Set("raygen.entry", "raygenMain")
-        .Set("miss[0].module", "rayMaterial").Set("miss[0].entry", "missMain")
-        .Set("hitGroup[0].closestHit.module", "rayMaterial").Set("hitGroup[0].closestHit.entry", "hitMain")
-        .Wire("param.scene", "rays", "scene").Wire("param.target", "canvas");
+        .Set("ray[0].name", "radiance").Set("ray[0].miss.module", "rayMaterial").Set("ray[0].miss.entry", "missMain")
+        .Set("hit[0].surface", "solid").Set("hit[0].ray", "radiance").Set("hit[0].closestHit.module", "rayMaterial").Set("hit[0].closestHit.entry", "hitMain")
+        .Wire("param.scene", "rays", "structure").Wire("param.target", "canvas");
     graph.Add("trace", "TraceRays").Wire("pipeline", "tracer").Wire("size", "canvas", "extent").Wire("entities", "solids");
     graph.Add("screen", "Screen");
     graph.Add("show", "Blit").Wire("source", "canvas").Wire("destination", "screen");

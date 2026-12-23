@@ -1909,9 +1909,10 @@ TEST_F(EditorTest, EveryKindOfShaderIsMadeAndBuilt) {
     build("compute", "Compute", {}, "ComputePipeline", { { "compute.module", "~" } });
     for (const bool anyHit : { false, true })
         for (const bool intersection : { false, true }) {
-            std::vector<std::pair<std::string, std::string>> settings { { "raygen.module", "~" }, { "miss[0].module", "~" }, { "hitGroup[0].closestHit.module", "~" } };
-            if (anyHit) settings.push_back({ "hitGroup[0].anyHit.module", "~" });
-            if (intersection) settings.push_back({ "hitGroup[0].intersection.module", "~" });
+            std::vector<std::pair<std::string, std::string>> settings { { "raygen.module", "~" }, { "ray[0].name", "radiance" }, { "ray[0].miss.module", "~" },
+                                                                         { "hit[0].ray", "radiance" }, { "hit[0].closestHit.module", "~" } };
+            if (anyHit) settings.push_back({ "hit[0].anyHit.module", "~" });
+            if (intersection) settings.push_back({ "hit[0].intersection.module", "~" });
             build(std::format("rays{}{}", anyHit ? "AnyHit" : "", intersection ? "Intersection" : ""), "RayTracing", { .anyHit = anyHit, .intersection = intersection },
                   "RayTracingPipeline", std::move(settings));
         }
@@ -3125,26 +3126,30 @@ TEST_F(EditorTest, APipelinesShadersAreSlotsOfTheirStage) {
     EXPECT_TRUE(Shows("No geometry shader"));
     EXPECT_FALSE(Shows("Add a geometry shader"));
 
-    // Ray tracing: the hit groups a list, an item taken out moving the rest up.
+    // Ray tracing: what its rays hit a list, an item taken out moving the rest up.
     const std::string traced = Doc().AddNode("RayTracingPipeline", 0, 300, "traced pipeline");
     Session().Select(traced);
     Session().SetShader(traced, "raygen", "traced", "makeRays");
-    Session().SetShader(traced, "hitGroup[0].closestHit", "traced", "surface");
-    Session().SetShader(traced, "hitGroup[1].closestHit", "traced", "surface");
-    Session().SetShader(traced, "hitGroup[1].anyHit", "traced", "cutOut");
-    Session().SetShader(traced, "miss[0]", "traced", "firstMiss");
-    EXPECT_EQ(Session().ShaderListSize(traced, "hitGroup"), 2);
-    Session().AddToShaderList(traced, "hitGroup");
-    EXPECT_EQ(Session().ShaderListSize(traced, "hitGroup"), 3);
+    Session().SetShader(traced, "hit[0].closestHit", "traced", "surface");
+    Session().SetShader(traced, "hit[1].closestHit", "traced", "surface");
+    Session().SetShader(traced, "hit[1].anyHit", "traced", "cutOut");
+    Session().SetShader(traced, "ray[0].miss", "traced", "firstMiss");
+    ASSERT_TRUE(Doc().SetInput(traced, "ray[0].name", kgraph::Value("radiance")));
+    ASSERT_TRUE(Doc().SetInput(traced, "hit[1].surface", kgraph::Value("masked")));
+    EXPECT_EQ(Session().ShaderListSize(traced, "hit"), 2);
+    Session().AddToShaderList(traced, "hit");
+    EXPECT_EQ(Session().ShaderListSize(traced, "hit"), 3);
     for (int i = 0; i < 6; ++i) Frame();
-    EXPECT_TRUE(Shows("Group 2"));
+    EXPECT_TRUE(Shows("Ray 0"));
+    EXPECT_TRUE(Shows("No ray yet on masked"));
     Sheet("slots-rays");
-    Session().RemoveFromShaderList(traced, "hitGroup", 0);
-    EXPECT_EQ(Session().ShaderListSize(traced, "hitGroup"), 2);
+    Session().RemoveFromShaderList(traced, "hit", 0);
+    EXPECT_EQ(Session().ShaderListSize(traced, "hit"), 2);
     const kgraph::Node& after = *Doc().Graph().Find(traced);
-    ASSERT_TRUE(after.inputs.contains("hitGroup[0].anyHit.entry")) << "the second is the first now";
-    EXPECT_EQ(*after.inputs.at("hitGroup[0].anyHit.entry").value.String(), "cutOut");
-    EXPECT_FALSE(after.inputs.contains("hitGroup[1].closestHit.module"));
+    ASSERT_TRUE(after.inputs.contains("hit[0].anyHit.entry")) << "the second is the first now";
+    EXPECT_EQ(*after.inputs.at("hit[0].anyHit.entry").value.String(), "cutOut");
+    EXPECT_FALSE(after.inputs.contains("hit[1].closestHit.module"));
+    EXPECT_EQ(*after.inputs.at("hit[0].surface").value.String(), "masked") << "and what it is of with it";
 }
 
 // A generator saved — its fields as they are — is an asset: dropped on another entity, that one makes the same.

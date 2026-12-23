@@ -35,7 +35,7 @@ namespace kgraph
     Held MakeResource(kor::Resource<kor::Sampler> sampler) { return Wrap(kor::capi::Adopt(std::move(sampler)), "Sampler"); }
     Held MakeResource(kor::Resource<kor::BufferView> view) { return Wrap(kor::capi::Adopt(std::move(view)), "BufferView"); }
     Held MakeResource(kor::Resource<kor::Mesh> mesh) { return Wrap(kor::capi::Adopt(std::move(mesh)), "Mesh"); }
-    Held MakeResource(kor::Resource<kor::AccelerationStructure> structure) { return Wrap(kor::capi::Adopt(std::move(structure)), "AccelerationStructure"); }
+    Held MakeResource(kor::Resource<kor::RayScene> scene) { return Wrap(kor::capi::Adopt(std::move(scene)), "RayScene"); }
 
     // ---- a component's values, by field ---------------------------------------------------------------------------
 
@@ -156,8 +156,8 @@ namespace kgraph
                 held = runtime ? runtime->ResourceOf(parsed.string) : nullptr;
                 return true;
             } };
-        for (const char* type : { "resource", "Image", "Buffer", "Sampler", "BufferView", "AccelerationStructure", "Mesh" }) codecs.Register(type, resource);
+        for (const char* type : { "resource", "Image", "Buffer", "Sampler", "BufferView", "RayScene", "Mesh" }) codecs.Register(type, resource);
         // A field of a kind of resource reads what was saved when it was any: a Mesh's mesh, saved as a "resource" before it said.
-        for (const char* type : { "Image", "Buffer", "Sampler", "BufferView", "AccelerationStructure", "Mesh" }) codecs.Reads(type, "resource");
+        for (const char* type : { "Image", "Buffer", "Sampler", "BufferView", "RayScene", "Mesh" }) codecs.Reads(type, "resource");
     }
 }

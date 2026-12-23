@@ -533,7 +533,7 @@ is: it makes its pipelines and resources with Koral's builders, and records its 
 Its members are the node's ports by what they are marked:
 
 - **`@NodeInput`** on a resource of Koral's — `Image`, `Buffer`, `ImageView`, `BufferView`,
-  `Sampler`, `Framebuffer`, `Mesh`, `Shader`, `AccelerationStructure`, `ComputePipeline`, `GraphicsPipeline`,
+  `Sampler`, `Framebuffer`, `Mesh`, `Shader`, `RayGeometry`, `RayScene`, `ComputePipeline`, `GraphicsPipeline`,
   `RayTracingPipeline` — is an input of the node, by the member's name, to wire. It is set before `initialize`, a Koral
   object of the script's own (a handle onto what the graph made), or null when nothing is wired. One the pass writes
   says so, `@NodeInput(writes = true)`: what it only reads is read.

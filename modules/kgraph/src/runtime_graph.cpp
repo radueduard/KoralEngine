@@ -1359,9 +1359,9 @@ namespace kgraph
                 copy->second.pass->resting->store(rests);
             }
             RunLive();
-            // The scenes rays are traced through, made again where an entity of theirs moved, came or went.
-            for (auto& entry : built)
-                if (entry.second.rays && entry.second.status.ok) UpdateRays(entry.first, entry.second);
+            // The scenes rays are traced through: an entity of theirs that moved, came or went is moved, added or removed.
+            for (auto& node : built | std::views::values)
+                if (node.rays && node.status.ok) UpdateRays(node);
             for (const auto& id : wanted)
                 if (const auto& plan = built.at(id).pass; plan && plan->prepare) plan->prepare();
         }
@@ -1516,6 +1516,23 @@ namespace kgraph
                 if (!plan->entities->pictures.empty()) uses.push_back({ pass, true, false, true, plan->entities->pictures, wanted[pass] + "/pictures" });
                 if (!plan->entities->storages.empty()) uses.push_back({ pass, true, true, true, plan->entities->storages, wanted[pass] + "/storages" });
             }
+            // A ray scene is reached bound as it is, or by the index a RayScene's buffer has of it: either way the pass reads
+            // it. It is one the graph knows by itself, in no set of an entity's.
+            {
+                std::unordered_map<const void*, Member> sceneOf;
+                for (const auto& node : built | std::views::values)
+                    if (node.rays && node.status.ok) sceneOf.emplace(MemberOf(node.rays->index.get()).id, MemberOf(node.rays->held.get()));
+                std::vector<Used> traced;
+                for (auto& use : uses) {
+                    for (const auto& member : use.members) {
+                        const auto known = sceneOf.find(member.id);
+                        if (known != sceneOf.end()) traced.push_back({ use.pass, true, false, false, { known->second }, {} });
+                        else if (use.dynamic && member.scene.Get()) traced.push_back({ use.pass, true, false, false, { member }, {} });
+                    }
+                    if (use.dynamic) std::erase_if(use.members, [](const Member& member) { return member.scene.Get() != nullptr; });
+                }
+                std::ranges::move(traced, std::back_inserter(uses));
+            }
             // A transient's, by which object it is — what stood in for it, or the frame graph's — wherever it is used; and
             // which of those each pass was built with, for it to record nothing while that is what stood in.
             // Two the frame graph shares are one object: which of them a pass uses is which it is wired from.
@@ -1576,7 +1593,8 @@ namespace kgraph
                     // A transient is the frame graph's to make, by its node: in whichever of its passes is given how, below.
                     if (!member.transient.empty() && transients.contains(member.transient)) { group.name = std::format("kgraph.transient.{:x}.{}", reinterpret_cast<std::uintptr_t>(this), member.transient); continue; }
                     group.name = std::format("kgraph.{:x}", reinterpret_cast<std::uintptr_t>(member.id));
-                    if (member.image.Get()) frameGraph.Import(group.name, member.image);
+                    if (member.scene.Get()) frameGraph.Import(group.name, member.scene);
+                    else if (member.image.Get()) frameGraph.Import(group.name, member.image);
                     else frameGraph.Import(group.name, member.buffer);
                     continue;
                 }
@@ -1598,6 +1616,33 @@ namespace kgraph
             // A set nothing uses any more holds on to nothing.
             for (auto& [name, set] : sets)
                 if (!live.contains(name) && !set.members.empty()) { set.set->Clear(); set.members.clear(); }
+
+            // What builds the scenes: a pass of its own, before those that trace them.
+            std::map<std::string, std::vector<kor::DescriptorIndex>, std::less<>> scenesOf;     // by pass
+            {
+                ScenesPass::Scenes scenes;
+                for (const auto& group : groups | std::views::values)
+                    if (!group.dynamic && group.members.front().scene.Get()) scenes.emplace_back(group.name, group.members.front().scene);
+                for (const auto& use : uses)
+                    if (!use.dynamic && use.members.front().scene.Get()) {
+                        const auto index = kor::Bindless::RayScene(use.members.front().scene);
+                        auto& of = scenesOf[wanted[use.pass]];
+                        if (index.Valid() && !std::ranges::contains(of, index.index, &kor::DescriptorIndex::index)) of.push_back(index);
+                    }
+                std::ranges::sort(scenes, {}, &ScenesPass::Scenes::value_type::first);
+                const bool same = scenesPass ? std::ranges::equal(scenes, scenesPass->scenes, {}, [](const auto& scene) { return scene.second.Get(); }, [](const auto& scene) { return scene.second.Get(); })
+                                             : scenes.empty();
+                if (same) {
+                    if (scenesPass) scenesPass->scenes = std::move(scenes);
+                } else {
+                    if (scenesPass) frameGraph.Remove(*std::exchange(scenesPass, nullptr));
+                    if (!scenes.empty()) scenesPass = &frameGraph.Add<ScenesPass>(std::move(scenes));
+                }
+            }
+            const auto scenesIn = [&](const std::string& pass) {
+                const auto found = scenesOf.find(StepOf(pass).first);
+                return found == scenesOf.end() ? std::vector<kor::DescriptorIndex> {} : found->second;
+            };
 
             std::vector<std::vector<Declared>> declared(wanted.size());
             for (std::size_t i = 0; i < uses.size(); ++i) {
@@ -1698,6 +1743,7 @@ namespace kgraph
                 for (std::size_t i = 0; i < order.size(); ++i) {
                     GraphPass& pass = frameGraph.Add<GraphPass>(order[i], built.at(StepOf(order[i]).first).pass, std::move(ordered[i]));
                     pass.board = board;
+                    pass.SetScenes(scenesIn(order[i]));
                     if (const auto holds = holdsOf.find(StepOf(order[i]).first); holds != holdsOf.end()) pass.holds = holds->second;
                     if (const std::uint32_t step = StepOf(order[i]).second; step > 0) { pass.step = step; pass.steps = fixedNow; }
                     passes.emplace(order[i], &pass);
@@ -1708,6 +1754,7 @@ namespace kgraph
             bool declarations = false;
             for (std::size_t i = 0; i < order.size(); ++i) {
                 GraphPass* pass = passes.at(order[i]);
+                pass->SetScenes(scenesIn(order[i]));
                 const auto& plan = built.at(StepOf(order[i]).first).pass;
                 const auto holds = holdsOf.find(StepOf(order[i]).first);
                 pass->holds = holds != holdsOf.end() ? holds->second : std::vector<std::pair<std::string, const void*>> {};

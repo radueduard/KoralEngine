@@ -2273,8 +2273,8 @@ namespace keditor
                     tick("task", "Task shader", "A task shader: how many mesh shader groups there are, and what each is handed.", &Choice::task);
                     tick("fragment", "Fragment shader", "Without one, only depth is drawn: a shadow map, a depth prepass.", &Choice::fragment);
                 } else if (kind == "RayTracing") {
-                    tick("anyHit", "Any hit shader", "An any hit shader in the hit group: every hit, not only the nearest — and a ray let pass through what is cut out.", &Choice::anyHit);
-                    tick("intersection", "Intersection shader", "An intersection shader in the hit group: for what is no triangles, a sphere in each of an acceleration structure's boxes.", &Choice::intersection);
+                    tick("anyHit", "Any hit shader", "An any hit shader of what a ray hits: every hit, not only the nearest — and a ray let pass through what is cut out.", &Choice::anyHit);
+                    tick("intersection", "Intersection shader", "An intersection shader of what a ray hits: for what is no triangles, a sphere in each of a geometry's boxes.", &Choice::intersection);
                 }
                 return ticks;
             }
@@ -4447,7 +4447,8 @@ namespace keditor
             {
                 if (node.type == "ComputePass") return name == "module" || name == "entry";
                 if (node.type != "GraphicsPipeline" && node.type != "ComputePipeline" && node.type != "RayTracingPipeline") return false;
-                return name.ends_with(".module") || name.ends_with(".entry");
+                // (A ray's name and what a hit is of are shown with its shaders.)
+                return name.ends_with(".module") || name.ends_with(".entry") || (node.type == "RayTracingPipeline" && (name.starts_with("ray[") || name.starts_with("hit[")));
             }
 
             /**
@@ -4536,18 +4537,59 @@ namespace keditor
                         if (!tiles.empty()) rows.push_back(wrap(std::move(tiles)));
                         rows.push_back(Chip(std::format("Add a {} shader", name), [this, id, name] { _session->AddToShaderList(id, name); }));
                     };
-                    list("Miss", "miss", "miss", "No miss shader");
-                    rows.push_back(kgui::Muted("Hit groups", 12.f));
-                    for (int group = 0; group < _session->ShaderListSize(id, "hitGroup"); ++group) {
-                        std::vector<kui::MenuItem> remove { { "Remove this hit group", [this, id, group] { _session->RemoveFromShaderList(id, "hitGroup", group); } } };
-                        rows.push_back(kui::Row({ kui::Expanded(kui::Text(std::format("Group {}", group), kui::TextStyle {}.SetSize(12.f))),
-                                                  Chip("Remove", [this, id, group] { _session->RemoveFromShaderList(id, "hitGroup", group); }) },
+                    // A kind of ray, and what one does where it hits a surface: each with what it is called by, and its shaders.
+                    const auto said = [&](const std::string& input) -> std::string {
+                        const auto it = node.inputs.find(input);
+                        return it != node.inputs.end() && it->second.value.String() ? *it->second.value.String() : std::string();
+                    };
+                    const auto text = [&](const char* label, const std::string& input, const char* placeholder, const char* help) {
+                        const std::string now = said(input);
+                        return kui::Tooltip(help, kgui::Labeled(label, kui::TextField(kui::TextFieldOptions { .text = now, .placeholder = placeholder,
+                            .onSubmitted = [this, id, input](const std::string& typed) {
+                                if (typed.empty()) Doc().ClearInput(id, input);
+                                else Doc().SetInput(id, input, kgraph::Value(typed));
+                            } }).Key(id + "/" + input + "=" + now), LabelWidth));
+                    };
+                    const auto item = [&](const std::string& title, const std::string& name, const int index) {
+                        rows.push_back(kui::Row({ kui::Expanded(kui::Text(title, kui::TextStyle {}.SetSize(12.f))),
+                                                  Chip("Remove", [this, id, name, index] { _session->RemoveFromShaderList(id, name, index); }) },
                                                 kui::FlexOptions {}.SetCrossAxisAlignment(kui::CrossAxisAlignment::eCenter)));
-                        rows.push_back(wrap({ ShaderSlot(node, std::format("hitGroup[{}].closestHit", group), "closesthit", "No closest hit", remove),
-                                              ShaderSlot(node, std::format("hitGroup[{}].anyHit", group), "anyhit", "No any hit", remove),
-                                              ShaderSlot(node, std::format("hitGroup[{}].intersection", group), "intersection", "Triangles", remove) }));
+                    };
+                    const int rays = _session->ShaderListSize(id, "ray"), hits = _session->ShaderListSize(id, "hit");
+                    rows.push_back(kgui::Muted("Rays", 12.f));
+                    for (int ray = 0; ray < rays; ++ray) {
+                        const std::string at = std::format("ray[{}]", ray);
+                        item(std::format("Ray {}", ray), "ray", ray);
+                        rows.push_back(text("Name", at + ".name", "radiance", "What the shaders call this kind of ray: a constant marked [KoralRay] of this name, which `trace` is given."));
+                        rows.push_back(wrap({ ShaderSlot(node, at + ".miss", "miss", "No miss shader") }));
                     }
-                    rows.push_back(Chip("Add a hit group", [this, id] { _session->AddToShaderList(id, "hitGroup"); }));
+                    // One added is called something no other is, and a shader can call a constant.
+                    rows.push_back(Chip("Add a ray", [this, id, rays] {
+                        _session->AddToShaderList(id, "ray");
+                        Doc().SetInput(id, std::format("ray[{}].name", rays), kgraph::Value(rays == 0 ? std::string("radiance") : rays == 1 ? std::string("shadow") : std::format("ray{}", rays)));
+                    }));
+                    rows.push_back(kgui::Muted("Hits", 12.f));
+                    for (int hit = 0; hit < hits; ++hit) {
+                        const std::string at = std::format("hit[{}]", hit), surface = said(at + ".surface"), ray = said(at + ".ray");
+                        item(std::format("{} on {}", ray.empty() ? std::string("No ray yet") : ray, surface.empty() ? std::string("any surface") : surface), "hit", hit);
+                        rows.push_back(text("Surface", at + ".surface", "any there is no other answer for",
+                                            "What the ray hits: a RayScene's `surface` or `maskedSurface`. Left empty, any surface there is no other answer for."));
+                        rows.push_back(text("Ray", at + ".ray", "radiance", "The kind of ray this is of: one of the names under Rays."));
+                        const auto blocked = node.inputs.find(at + ".blocks");
+                        const bool blocks = blocked != node.inputs.end() && blocked->second.value.Bool() && *blocked->second.value.Bool();
+                        rows.push_back(kui::Tooltip("It is in the ray's way, and no shader runs: all a shadow ray asks.", kgui::Labeled("Blocks", kui::Checkbox(blocks, [this, id, at](const bool on) {
+                            if (on) Doc().SetInput(id, at + ".blocks", kgraph::Value(true));
+                            else Doc().ClearInput(id, at + ".blocks");
+                        }), LabelWidth)));
+                        if (!blocks)
+                            rows.push_back(wrap({ ShaderSlot(node, at + ".closestHit", "closesthit", "No closest hit"),
+                                                  ShaderSlot(node, at + ".anyHit", "anyhit", "No any hit"),
+                                                  ShaderSlot(node, at + ".intersection", "intersection", "Triangles") }));
+                    }
+                    rows.push_back(Chip("Add a hit", [this, id, hits, ray = said("ray[0].name")] {
+                        _session->AddToShaderList(id, "hit");
+                        if (!ray.empty()) Doc().SetInput(id, std::format("hit[{}].ray", hits), kgraph::Value(ray));
+                    }));
                     list("Callable", "callable", "callable", "No callable shader");
                 }
                 return Rows(std::move(rows), 6.f);

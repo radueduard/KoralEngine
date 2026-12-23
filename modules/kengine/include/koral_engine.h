@@ -422,7 +422,7 @@ KENGINE_API void kengine_resource_script_unregister(KengineDocument* document, c
 typedef struct KenginePassPort {
     const char* name;           /* the member it is */
     /* Koral's name for it: "Image", "Buffer", "ImageView", "BufferView", "Sampler", "Framebuffer", "Mesh", "Shader",
-     * "AccelerationStructure", "ComputePipeline", "GraphicsPipeline", "RayTracingPipeline" */
+     * "RayGeometry", "RayScene", "ComputePipeline", "GraphicsPipeline", "RayTracingPipeline" */
     const char* type;
     bool output;                /* made by the script and given on (a @NodeOutput); else wired in (a @NodeInput) */
     bool writes;                /* an input it writes, not only reads */

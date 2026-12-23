@@ -274,7 +274,7 @@ namespace kscript
             if (written.ends_with('?')) written.pop_back();
             const std::string bare = written.substr(written.rfind('.') == std::string::npos ? 0 : written.rfind('.') + 1);
             static const std::vector<std::string_view> kinds { "Image", "Buffer", "ImageView", "BufferView", "Sampler", "Framebuffer", "Mesh", "Shader",
-                                                               "AccelerationStructure", "ComputePipeline", "GraphicsPipeline", "RayTracingPipeline" };
+                                                               "RayGeometry", "RayScene", "ComputePipeline", "GraphicsPipeline", "RayTracingPipeline" };
             return std::ranges::contains(kinds, bare) ? bare : std::string();
         }
 

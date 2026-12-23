@@ -261,7 +261,7 @@ the graph runs. An editor shows both on a node's card (see editor.md).
 the editor will build its node list and its nodes from.
 
 - **One for each builder the framework describes** (`kor::builders`): Buffer, Image, ImageView, Sampler,
-  BufferView, Shader, Framebuffer, Mesh, AccelerationStructure and the three pipelines. A builder setting
+  BufferView, Shader, Framebuffer, Mesh and the three pipelines. A builder setting
   with one argument is an input of that name. With several it is one input per argument:
   `extent.x`, `entryPoint.module`. A setting that can be given more than once is `color[].view`, written
   in a graph as `color[0].view`, `color[1].view`. Nothing is written by hand: a builder that gains a
@@ -578,14 +578,21 @@ line 0 to 64 pixels wide, a vertex attribute of 1 to 4 numbers at location −1 
 ## Pipelines
 
 A pipeline names its shaders itself, a stage at a time: `<stage>.module` is a `.slang` file among the
-project's shaders, and `<stage>.entry` the function in it (`<stage>Main` when not given: of a hit group's, its own stage's, `closestHitMain`).
+project's shaders, and `<stage>.entry` the function in it (`<stage>Main` when not given: of a ray's and a hit's, the stage's own, `closestHitMain`).
 
 | Pipeline | Stages |
 |---|---|
 | ComputePipeline | `compute` |
 | GraphicsPipeline, `stages` `eVertex` | `vertex` (with `vertex.layout`, when the shader reads vertices), `tessellationControl`, `tessellationEvaluation` (with `patchControlPoints`), `geometry`, `fragment` |
 | GraphicsPipeline, `stages` `eMesh` | `task`, `mesh`, `fragment` |
-| RayTracingPipeline | `raygen`, `miss[n]`, `hitGroup[n].closestHit`, `.anyHit`, `.intersection`, `callable[n]` |
+| RayTracingPipeline | `raygen`, `ray[n].miss`, `hit[n].closestHit`, `.anyHit`, `.intersection`, `callable[n]` |
+
+A ray tracing pipeline's rays and what they hit go by name. `ray[n].name` is a kind of ray, a constant its shaders mark
+`[KoralRay]` and give koral_rays' `trace`. `hit[n]` is what a ray called `hit[n].ray` does on `hit[n].surface`: its
+shaders, or `hit[n].blocks`, which says that it is in the ray's way and runs none. Without a surface it is for any there is
+no other answer for. A RayScene's entities are of the surface `solid`, and those with the component it names as `masked`
+are of the surface `masked`, whose any hit shader is asked; its `surface` and `maskedSurface` call them something else. A
+surface that some ray has no answer for is an error of the pass that traces it, which says which.
 
 A graphics pipeline's `stages` says which way it is drawn, and it has the inputs of that way only: an input
 of the other is an error on the node. A Shader node wired to a pipeline still works, for graphs made before
@@ -667,7 +674,7 @@ after the pipeline's node: the material each entity holds. It has a field for ea
 are given nothing for, or are wired from that component's field of the same name (a Filter's `<pipeline>.<name>`, a
 ForEach's `field.<name>`); one given on a Draw, or wired from anything else — `push.model` from a `matrix` — is no field
 of it. A resource is a shared
-reference (`Image`, `Buffer`, `Sampler`, `BufferView`, `AccelerationStructure`); a push constant is `f32`, `i32`,
+reference (`Image`, `Buffer`, `Sampler`, `BufferView`, `RayScene`); a push constant is `f32`, `i32`,
 `u32`, `vec2` to `vec4`, `ivec`, `uvec`, `mat4`, or `bytes<N>` for anything else. A pipeline whose draws take all
 of it from elsewhere has none. So a lit pass is a Filter of the entities with a Mesh and the pipeline's component:
 

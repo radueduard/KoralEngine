@@ -774,8 +774,7 @@ namespace kgraph
         for (const auto& [id, made] : _impl->built)
             for (const auto& output : made.outputs | std::views::values) {
                 if (!output.resource || output.resource->node != id) continue;
-                if (const auto image = ImageRefOf(output.resource.get()); image.Get()) madeBy.try_emplace(image.Get(), id);
-                else if (const auto buffer = BufferRefOf(output.resource.get()); buffer.Get()) madeBy.try_emplace(buffer.Get(), id);
+                if (const void* what = MemberOf(output.resource.get()).id) madeBy.try_emplace(what, id);
             }
         const auto named = [&](const std::string& name) -> std::string {
             // (Their runtime's in the name: every runtime of a frame graph has a pass of some name, and they share its names.)

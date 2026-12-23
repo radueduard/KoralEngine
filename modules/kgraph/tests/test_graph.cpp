@@ -205,8 +205,8 @@ TEST(Catalog, SaysWhatANodeCannotDoWithoutAndWhatAnEditorOffersForEach) {
 
     // A ray tracing pipeline's shaders, some of them any number of times.
     EXPECT_FALSE(port("RayTracingPipeline", "raygen.module").optional);
-    EXPECT_TRUE(port("RayTracingPipeline", "miss[].module").repeatable);
-    EXPECT_TRUE(port("RayTracingPipeline", "hitGroup[].closestHit.module").repeatable);
+    EXPECT_TRUE(port("RayTracingPipeline", "ray[].miss.module").repeatable);
+    EXPECT_TRUE(port("RayTracingPipeline", "hit[].closestHit.module").repeatable);
 }
 
 // ---- the default meshes ---------------------------------------------------------------------------------------------

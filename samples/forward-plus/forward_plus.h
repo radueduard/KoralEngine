@@ -1609,14 +1609,27 @@ namespace forwardplus
             node("RayTracingPipeline", "ray tracer", 760, 40);
             set("ray tracer", "raygen.module", "rayTraced");
             set("ray tracer", "raygen.entry", "raygen");
-            set("ray tracer", "miss[0].module", "rayTraced");
-            set("ray tracer", "miss[0].entry", "missed");
-            set("ray tracer", "miss[1].module", "rayTraced");
-            set("ray tracer", "miss[1].entry", "shadowMissed");
-            set("ray tracer", "hitGroup[0].closestHit.module", "rayTraced");
-            set("ray tracer", "hitGroup[0].closestHit.entry", "hit");
-            set("ray tracer", "hitGroup[0].anyHit.module", "rayTraced");
-            set("ray tracer", "hitGroup[0].anyHit.entry", "cutOut");
+            const auto shader = [&](const std::string& stage, const char* entry) {
+                set("ray tracer", stage + ".module", "rayTraced");
+                set("ray tracer", stage + ".entry", entry);
+            };
+            // Two kinds of ray: one says what it hits, the other only whether something is in its way.
+            set("ray tracer", "ray[0].name", "radiance");
+            shader("ray[0].miss", "missed");
+            set("ray tracer", "ray[1].name", "shadow");
+            shader("ray[1].miss", "shadowMissed");
+            // On any surface; and on what is cut out by a picture's alpha (the RayScene's masked), as far as it is there.
+            set("ray tracer", "hit[0].ray", "radiance");
+            shader("hit[0].closestHit", "hit");
+            set("ray tracer", "hit[1].surface", "masked");
+            set("ray tracer", "hit[1].ray", "radiance");
+            shader("hit[1].closestHit", "hit");
+            shader("hit[1].anyHit", "cutOut");
+            set("ray tracer", "hit[2].ray", "shadow");
+            set("ray tracer", "hit[2].blocks", true);
+            set("ray tracer", "hit[3].surface", "masked");
+            set("ray tracer", "hit[3].ray", "shadow");
+            shader("hit[3].anyHit", "shadowCutOut");
             const std::string scene = bring("ray scene"), meshes = bring("drawn meshes"), buffers = bring("pack buffers");
             wire(bring("camera data"), "ray tracer", "param.camera");
             wire(bring("sun data"), "ray tracer", "param.sun");

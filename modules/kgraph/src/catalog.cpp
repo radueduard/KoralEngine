@@ -294,7 +294,6 @@ namespace kgraph
                 { "Shader", { "entryPoint.module", "entryPoint.entry" } },
                 { "Framebuffer", { "color[].view" } },
                 { "Mesh", { "vertexBuffer.buffer", "vertexLayout" } },
-                { "AccelerationStructure", { "mesh[]" } },
                 { "ComputePipeline", { "compute.module", "compute.entry" } },
                 { "GraphicsPipeline", { "stages", "vertex.module", "vertex.entry", "mesh.module", "mesh.entry",
                                         "fragment.module", "fragment.entry", "framebuffer" } },
@@ -384,7 +383,6 @@ namespace kgraph
                 { "Buffer", "data uniform storage array memory" }, { "BufferView", "texel buffer view" },
                 { "Sampler", "filter texture sampling wrap" }, { "Framebuffer", "render target attachments output" },
                 { "Mesh", "geometry vertices indices model" }, { "Primitive", "cube sphere plane cylinder cone capsule torus quad triangle square box ball mesh geometry shape default" },
-                { "AccelerationStructure", "ray tracing bvh blas tlas" },
                 { "ComputePipeline", "compute shader kernel gpu program" }, { "GraphicsPipeline", "vertex fragment mesh shader material render program" },
                 { "RayTracingPipeline", "ray tracing shader raygen hit miss" },
                 { "Screen", "window swapchain present output backbuffer" },
@@ -488,7 +486,7 @@ namespace kgraph
             static const std::map<std::string_view, std::string_view> icons {
                 // What is made.
                 { "Image", "image" }, { "ImageView", "crop" }, { "Buffer", "storage" }, { "BufferView", "view_list" }, { "Sampler", "texture" },
-                { "Framebuffer", "layers" }, { "Mesh", "category" }, { "Shader", "code" }, { "AccelerationStructure", "account_tree" },
+                { "Framebuffer", "layers" }, { "Mesh", "category" }, { "Shader", "code" },
                 { "Primitive", "view_in_ar" }, { "ImageFile", "insert_photo" }, { "Script", "code" }, { "ScriptPass", "terminal" }, { "Screen", "monitor" }, { "ScreenFramebuffer", "desktop_windows" }, { "Reference", "link" },
                 { "VertexLayout", "reorder" }, { "ShaderBuffer", "table_chart" }, { "BufferBuilder", "view_module" }, { "RenderTarget", "wallpaper" }, { "ComponentBuffer", "dataset" }, { "MeshPack", "inventory_2" }, { "Meshlets", "grid_view" }, { "RayScene", "flare" }, { "Function", "functions" }, { "FunctionInput", "login" }, { "FunctionOutput", "logout" }, { "IndirectDraws", "format_list_numbered" },
                 { "ComputePipeline", "memory" }, { "GraphicsPipeline", "brush" }, { "RayTracingPipeline", "flare" },
@@ -534,6 +532,8 @@ namespace kgraph
 
             // ---- one a builder ----------------------------------------------------------------------------------
             for (const auto& description : kor::builders::All()) {
+                // What rays are traced through is made of entities, by the RayScene node below.
+                if (description.name == "RayGeometry" || description.name == "RayScene") continue;
                 NodeType type;
                 type.name = std::string(description.name);
                 const bool pipeline = IsPipeline(description.name);
@@ -1186,7 +1186,7 @@ namespace kgraph
                 {
                     Port each = ResourcePort("meshes", "Mesh", "Each element's mesh: the same Filter's `Mesh.mesh` the MeshPack packs, grouped by Mesh. Its elements are the instances, "
                                              "in its order: the rows of the buffer of instances a Draw of the pack fills.");
-                    Port packed = ResourcePort("mesh", "Mesh", "The meshes as one: the MeshPack's mesh. Each of its meshes is a bottom-level structure of its own.");
+                    Port packed = ResourcePort("mesh", "Mesh", "The meshes as one: the MeshPack's mesh. Each of its meshes is placed where its entities are.");
                     Port packedRanges { "ranges", PortKind::eValue, "list", false, "Each mesh's part of it: the MeshPack's ranges.", nullptr };
                     Port masked { "masked", PortKind::eValue, "string", false, "A component — a tag — whose entities are cut out by a picture's alpha: their triangles are not opaque, "
                                   "and an any-hit shader runs for each. The rest are opaque.", nullptr };
@@ -1194,16 +1194,21 @@ namespace kgraph
                     Port unshadowing { "noShadow", PortKind::eValue, "string", false, "A component whose entities cast no shadow — a lamp's own ball: their instances' mask is 2, "
                                        "so that a ray traced with a mask of 1 (a shadow's, an occlusion's) passes through them. Every other's is 3.", nullptr };
                     unshadowing.optional = true;
-                    types.push_back({ "RayScene", "Resources", { std::move(each), std::move(packed), std::move(packedRanges), std::move(masked), std::move(unshadowing) },
-                                      { ResourcePort("structure", "AccelerationStructure", "The top-level structure: every instance, where its entity is. Made again when one moves "
-                                                     "— what is wired to it is built again then; a shader that reads it by its bindless index from `scene` is not."),
-                                        ResourcePort("scene", "Buffer", "16 bytes: uint the structure's bindless index (kor::accelerationStructure), uint how many instances; two left over. "
-                                                     "Written again whenever the structure is made again. The index is ~0u while there is nothing to trace "
+                    Port surface { "surface", PortKind::eValue, "string", false, "What a RayTracingPipeline's `hit[n].surface` calls these entities by: what a ray does where it hits them.", nullptr };
+                    surface.optional = true;
+                    surface.initial = Value("solid");
+                    Port maskedSurface { "maskedSurface", PortKind::eValue, "string", false, "The same of the entities `masked` names.", nullptr };
+                    maskedSurface.optional = true;
+                    maskedSurface.initial = Value("masked");
+                    types.push_back({ "RayScene", "Resources", { std::move(each), std::move(packed), std::move(packedRanges), std::move(masked), std::move(unshadowing), std::move(surface), std::move(maskedSurface) },
+                                      { ResourcePort("structure", "RayScene", "What is wired to a shader's RaytracingAccelerationStructure: every instance, where its entity is. It stays the same one as they move, come and go."),
+                                        ResourcePort("scene", "Buffer", "16 bytes: uint its bindless index (kor::accelerationStructure), uint how many instances; two left over. "
+                                                     "The index is ~0u while there is nothing to trace "
                                                      "through — no entity yet, or none left: a shader looks before it traces."),
                                         ResourcePort("meshOf", "Buffer", "A uint an instance, by its row (InstanceID()): which mesh of the pack it is — its range, its meshlets."),
                                         { "count", PortKind::eValue, "number", false, "How many instances there are.", nullptr } },
-                                      "The entities of a Filter as a scene rays are traced through: a bottom-level structure for each mesh of their pack, and a top-level one placing "
-                                      "an instance of it where each entity is — its InstanceID() its row among the Filter's elements. Made again when one moves, comes or goes.", nullptr });
+                                      "The entities of a Filter as a scene rays are traced through: each mesh of their pack, placed "
+                                      "where each entity is — its InstanceID() its row among the Filter's elements. What moved, came or went since is built each frame, before the passes that trace it.", nullptr });
                 }
                 Port ranges { "ranges", PortKind::eValue, "list", false, "Each mesh's part of the mesh drawn: a MeshPack's ranges.", nullptr };
                 Port groups { "groups", PortKind::eValue, "list", false, "How many of each to draw, and from where: a Filter's groups, grouped by Mesh, so its groups and the pack's meshes are in one order.", nullptr };

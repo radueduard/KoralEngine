@@ -20,13 +20,13 @@
 #include <memory>
 #include <string_view>
 
-#include <resources/accelerationStructure.h>
 #include <resources/buffer.h>
 #include <resources/bufferView.h>
 #include <resources/image.h>
 #include <resources/imageView.h>
 #include <kmath.h>
 #include <resources/mesh.h>
+#include <resources/rayScene.h>
 #include <core/resource.h>
 #include <resources/sampler.h>
 
@@ -44,7 +44,7 @@ namespace kgraph
     [[nodiscard]] std::shared_ptr<Resource> MakeResource(kor::Resource<kor::Sampler> sampler);
     [[nodiscard]] std::shared_ptr<Resource> MakeResource(kor::Resource<kor::BufferView> view);
     [[nodiscard]] std::shared_ptr<Resource> MakeResource(kor::Resource<kor::Mesh> mesh);
-    [[nodiscard]] std::shared_ptr<Resource> MakeResource(kor::Resource<kor::AccelerationStructure> structure);
+    [[nodiscard]] std::shared_ptr<Resource> MakeResource(kor::Resource<kor::RayScene> scene);
 
     /** @brief The mesh an entity is drawn with: what a Draw node asks of every entity it draws. */
     struct Mesh {

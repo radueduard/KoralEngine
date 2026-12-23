@@ -52,6 +52,7 @@
 #include <koral_c.h>
 #include <core/log.h>
 #include <resources/mesh.h>
+#include <resources/rayScene.h>
 #include <pipelines/pipeline.h>
 #include <pipelines/shader.h>
 #include <async/task.h>
@@ -129,11 +130,12 @@ namespace kgraph
 
         using Held = std::shared_ptr<Resource>;
 
-        /** An image or a buffer a pass uses: what the frame graph orders passes by. Told apart by which object it is. */
+        /** An image, a buffer or a ray scene a pass uses: what the frame graph orders passes by. Told apart by which object it is. */
         struct Member {
             const void* id = nullptr;
             kor::ResourceRef<const kor::Image> image;
             kor::ResourceRef<const kor::Buffer> buffer;
+            kor::ResourceRef<const kor::RayScene> scene;
             std::string transient;      // a transient's: the node it is of, which the frame graph knows it by
         };
         struct Use {
@@ -161,6 +163,7 @@ namespace kgraph
             Member member;
             if ((member.image = ImageRefOf(resource)).Get()) member.id = member.image.Get();
             else if ((member.buffer = BufferRefOf(resource)).Get()) member.id = member.buffer.Get();
+            else if (resource && resource->handle && resource->kind == "RayScene") member.id = (member.scene = kor::capi::RaySceneOf(resource->handle)).Get();
             // A transient's, or a view of one.
             if (resource && resource->transient) member.transient = resource->node;
             else if (resource && resource->source && resource->source->transient) member.transient = resource->source->node;
@@ -292,7 +295,7 @@ namespace kgraph
         {
             return IsImage(type) ? "Image"
                 : type == kor::DescriptorType::eSampler ? "Sampler"
-                : type == kor::DescriptorType::eAccelerationStructure ? "AccelerationStructure"
+                : type == kor::DescriptorType::eAccelerationStructure ? "RayScene"
                 : type == kor::DescriptorType::eUniformTexelBuffer || type == kor::DescriptorType::eStorageTexelBuffer ? "BufferView" : "Buffer";
         }
         inline bool Takes(const kor::DescriptorType type, const std::string& kind)
@@ -374,19 +377,33 @@ namespace kgraph
         };
 
         /**
-         * A RayScene's: a bottom-level structure for each mesh of the pack, and the top-level one placing an instance
-         * of one where each of the Filter's entities is — made again when one moves, comes or goes.
+         * A RayScene's: the scene, and an instance in it for each of the Filter's entities, of its mesh of the pack. The
+         * scene is one and the same from when its node is built: an entity that moves, comes or goes moves, adds or
+         * removes its instance.
          */
         struct RayState {
+            /** An entity's: by its row among the Filter's elements. */
+            struct Row {
+                kor::RayInstance instance;
+                std::uint32_t mesh = 0;                 // which of the pack
+                bool masked = false;
+                kor::u8 mask = 0;
+                kecs::Mat4 transform {};
+            };
             std::string filter;                         // the Filter whose elements the instances are
             kecs::ComponentId masked = kecs::NoComponent;
             kecs::ComponentId unshadowing = kecs::NoComponent;      // its entities cast no shadow: mask 2, not 3
-            std::vector<Held> bottoms;                  // by the pack's mesh; null for one with no triangles
-            Held top, scene, meshOf;
-            kor::ResourceRef<kor::Buffer> sceneWritten, meshOfWritten;     // the two, to write into
-            std::size_t meshOfRoom = 0;                 // how many instances meshOf has room for
-            std::uint64_t seen = 0;                     // what the instances were when the top was made
-            bool made = false;
+            std::string surface = "solid", maskedSurface = "masked";
+            std::vector<kor::RayGeometry::Triangles> meshes;        // the pack's; no triangles of one that has none
+            std::map<std::pair<std::uint32_t, bool>, kor::Resource<kor::RayGeometry>> geometries;   // by mesh, and whether masked
+            kor::ResourceRef<kor::RayScene> scene;
+            Held pack;                                  // the mesh of them all: there until it is built
+            Held held, index, meshOf;                   // the scene; the buffer with its index; the buffer of meshes
+            kor::ResourceRef<kor::Buffer> indexWritten, meshOfWritten;     // the two, to write into
+            std::size_t room = 0;                       // how many instances there is room for
+            std::vector<Row> rows;
+            std::vector<std::uint32_t> meshOfNow;
+            std::array<std::uint32_t, 4> indexNow {};
         };
 
         /** A MeshPack's: which meshes it packed, in order — built again when they are other ones, or one arrives from its file. */
@@ -743,6 +760,10 @@ namespace kgraph
 
         struct PassContext {
             kor::ResourceRef<const kor::Image> screen;
+            /// The ray scenes its shaders trace: those they are bound, and those whose index they read out of a RayScene's `scene`.
+            std::vector<kor::DescriptorIndex> scenes;
+            /** Says so of the pipeline just bound, for what builds them to be waited for. */
+            void SeesScenes(kor::CommandBuffer& cb) const { for (const auto scene : scenes) cb.Uses(scene); }
         };
 
         /** What a pass node comes to: what it uses, and what it records. */
@@ -866,6 +887,8 @@ namespace kgraph
                 if (plan->record && !plan->resting->load()) plan->record(commands, _context);
             }
 
+            void SetScenes(std::vector<kor::DescriptorIndex> scenes) { _context.scenes = std::move(scenes); }
+
             std::shared_ptr<const PassPlan> plan;
             std::vector<Declared> declared;
             std::shared_ptr<TransientBoard> board;      // the runtime's: what the frame graph made of each transient
@@ -877,6 +900,17 @@ namespace kgraph
 
         private:
             PassContext _context;
+        };
+
+        /** Builds the ray scenes the graph's passes trace: what of each has changed, and nothing where nothing has. */
+        class ScenesPass final : public kor::RenderPass {
+        public:
+            using Scenes = std::vector<std::pair<std::string, kor::ResourceRef<const kor::RayScene>>>;     // by the name each is imported by
+            explicit ScenesPass(Scenes scenes) : RenderPass("$ray scenes"), scenes(std::move(scenes)) {}
+            void Setup(kor::PassBuilder& builder) override { for (const auto& name : scenes | std::views::keys) builder.Write(name); }
+            void Record(kor::CommandBuffer& commands) const override { for (const auto& scene : scenes | std::views::values) commands.BuildRayScene(scene); }
+
+            Scenes scenes;
         };
 
         /** Puts what a parameter is given in a descriptor set being built. */
@@ -937,8 +971,8 @@ namespace kgraph
                 set.Write(parameter, kor::capi::BufferViewOf(given.handle));
                 break;
             case kor::DescriptorType::eAccelerationStructure:
-                if (kind != "AccelerationStructure") return wrong("an AccelerationStructure");
-                set.Write(parameter, kor::capi::AccelerationStructureOf(given.handle));
+                if (kind != "RayScene") return wrong("a RayScene");
+                set.Write(parameter, kor::capi::RaySceneOf(given.handle));
                 break;
             }
             return {};
@@ -1121,7 +1155,8 @@ namespace kgraph
                     }
                 }
                 for (const auto& constant : shader->BlockLayout().specializationConstants | std::views::values)
-                    if (!constant.name.empty() && std::ranges::find(out.constants, constant.name, &kor::Shader::SpecializationConstant::name) == out.constants.end())
+                    // (A kind of ray is a constant too, whose number the pipeline gives.)
+                    if (!constant.name.empty() && !shader->RayNames().contains(constant.name) && std::ranges::find(out.constants, constant.name, &kor::Shader::SpecializationConstant::name) == out.constants.end())
                         out.constants.push_back(constant);
             }
             for (const auto& parameter : out.parameters) {
@@ -1611,6 +1646,7 @@ namespace kgraph
         std::map<std::string, Held, std::less<>> defaultMeshes;    // the procedural meshes held, by name: `sphere?rings=24`
         Tangents defaultMeshTangents = Graph().defaultMeshTangents;  // what they have of their surface's directions, as the graph says
         std::map<std::string, GraphPass*, std::less<>> passes;
+        ScenesPass* scenesPass = nullptr;       // while a pass traces a scene
         std::vector<std::string> wanted;        // the passes that built, in the graph's order
         std::vector<std::string> passOrder;     // as they were added to the frame graph
         struct Set {
@@ -1773,6 +1809,7 @@ namespace kgraph
             reading.clear();
             for (auto& node : built | std::views::values) Unwatch(node);
             for (auto* pass : passes | std::views::values) frameGraph.Remove(*pass);
+            if (scenesPass) frameGraph.Remove(*scenesPass);
             for (auto& set : sets | std::views::values) set.set->Clear();
         }
 
@@ -2342,11 +2379,11 @@ namespace kgraph
          */
         Expected<void> BuildMeshlets(const Inputs& inputs, Built& out);
 
-        /** A RayScene: its bottom-level structures, made now; its top-level one, made now and whenever its instances change. */
+        /** A RayScene: the scene, empty, and what its meshes are placed in it as. */
         Expected<void> BuildRayScene(const Node& node, const Inputs& inputs, Built& out);
 
-        /** A RayScene's top-level structure made again, when its instances are not what they were: where each is, which, how many. */
-        void UpdateRays(const std::string& id, Built& node, const bool building = false);
+        /** A RayScene's instances made what its entities are now. What builds them on the device is the ScenesPass. */
+        void UpdateRays(Built& node);
 
         /** An IndirectDraws' commands, as their bytes, and how many instances its groups have. */
         static Expected<std::pair<std::vector<std::byte>, std::size_t>> IndirectCommands(const Inputs& inputs, const bool gpu);

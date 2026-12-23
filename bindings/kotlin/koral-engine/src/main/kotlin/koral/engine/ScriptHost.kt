@@ -783,7 +783,7 @@ class ScriptHost(
 
         companion object {
             val PortTypes = setOf("Image", "Buffer", "ImageView", "BufferView", "Sampler", "Framebuffer", "Mesh", "Shader",
-                                  "AccelerationStructure", "ComputePipeline", "GraphicsPipeline", "RayTracingPipeline")
+                                  "RayGeometry", "RayScene", "ComputePipeline", "GraphicsPipeline", "RayTracingPipeline")
         }
     }
 

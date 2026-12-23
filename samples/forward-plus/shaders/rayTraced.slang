@@ -12,6 +12,10 @@
 // cutoff) is left out by the any-hit shader, for the instances the RayScene says are masked.
 
 import forwardCommon;
+import koral_rays;
+
+[KoralRay] [SpecializationConstant] const uint radiance = 0;     // says what it hits
+[KoralRay] [SpecializationConstant] const uint shadow = 0;       // says whether nothing is in its way
 
 ConstantBuffer<Sun> sun;
 // What gives off light: emitters.slang's list, of the frame before.
@@ -136,14 +140,25 @@ float2 uvAt(uint pack, uint3 corners, float2 barycentrics)
     return a * (1.0 - barycentrics.x - barycentrics.y) + b * barycentrics.x + c * barycentrics.y;
 }
 
-/** A cut-out's clear part is not hit: what its picture is less opaque than its cutoff. Only the solid scene has any. */
+/** Whether a point of the solid scene is a cut-out's clear part: where its picture is less opaque than its cutoff. */
+bool isCutOut(uint instance, uint triangle, float2 barycentrics)
+{
+    const RayMaterial draw = instances[instance];
+    if (draw.alphaMode != 1 || draw.albedoMap == ~0u) return false;
+    const float2 uv = uvAt(Solid, cornersOf(Solid, instance, triangle), barycentrics);
+    return kor::texture2D(draw.albedoMap).SampleLevel(textureSampler, uv, 0.0).a < draw.alphaCutoff;
+}
+
+/** A cut-out's clear part is not hit, and casts no shadow. Only the solid scene has any. */
 [shader("anyhit")]
 void cutOut(inout Hit payload, BuiltInTriangleIntersectionAttributes attributes)
 {
-    const RayMaterial draw = instances[InstanceID()];
-    if (draw.alphaMode != 1 || draw.albedoMap == ~0u) return;
-    const float2 uv = uvAt(Solid, cornersOf(Solid, InstanceID(), PrimitiveIndex()), attributes.barycentrics);
-    if (kor::texture2D(draw.albedoMap).SampleLevel(textureSampler, uv, 0.0).a < draw.alphaCutoff) IgnoreHit();
+    if (isCutOut(InstanceID(), PrimitiveIndex(), attributes.barycentrics)) IgnoreHit();
+}
+[shader("anyhit")]
+void shadowCutOut(inout Shadow payload, BuiltInTriangleIntersectionAttributes attributes)
+{
+    if (isCutOut(InstanceID(), PrimitiveIndex(), attributes.barycentrics)) IgnoreHit();
 }
 
 // ---- shading, as the forward pass shades -----------------------------------------------------------------------------
@@ -178,7 +193,7 @@ float3 directLighting(Surface surface, float3 toLight, float3 radiance)
 RaytracingAccelerationStructure world() { return kor::accelerationStructure(scene[0].x); }
 
 /** The nearest solid surface along a way, up to @p far. */
-Hit trace(float3 from, float3 along, float far)
+Hit nearest(float3 from, float3 along, float far)
 {
     RayDesc ray;
     ray.Origin = from;
@@ -187,7 +202,7 @@ Hit trace(float3 from, float3 along, float far)
     ray.TMax = far;
     Hit payload;
     payload.distance = -1.0;
-    TraceRay(world(), RAY_FLAG_NONE, 0xFF, 0, 0, 0, ray, payload);
+    trace(world(), radiance, ray, payload);
     payload.pack = Solid;
     return payload;
 }
@@ -204,7 +219,7 @@ Hit traceGlass(float3 from, float3 along, float near, float far)
     ray.Direction = along;
     ray.TMin = near;
     ray.TMax = far;
-    TraceRay(kor::accelerationStructure(glassScene[0].x), RAY_FLAG_NONE, 0xFF, 0, 0, 0, ray, payload);
+    trace(kor::accelerationStructure(glassScene[0].x), radiance, ray, payload);
     payload.pack = Glass;
     return payload;
 }
@@ -220,7 +235,7 @@ bool clear(float3 from, float3 along, float far)
     Shadow payload;
     payload.reached = 0;
     // Mask 1: what casts a shadow — not a lamp's own ball (the RayScene's noShadow).
-    TraceRay(world(), RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER, 0x01, 0, 0, 1, ray, payload);
+    trace(world(), shadow, ray, payload, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER, 0x01);
     return payload.reached != 0;
 }
 
@@ -408,7 +423,7 @@ float3 emittersOn(Surface surface, float3 point, float3 flat, uint2 pixel, uint 
         const float3 way = normalize(axis * cosTilt + (side * cos(turn) + cross(axis, side) * sin(turn)) * sinTilt);
         const float facing = dot(surface.normal, way);
         if (facing <= 0.0 && surface.through <= 0.0) continue;
-        const Hit found = trace(facing > 0.0 ? point + flat * shadowsFrom : point - flat * shadowsFrom, way, sqrt(near) + emitter.radius);
+        const Hit found = nearest(facing > 0.0 ? point + flat * shadowsFrom : point - flat * shadowsFrom, way, sqrt(near) + emitter.radius);
         if (found.distance < 0.0 || found.instance != emitter.instance) continue;
         const RayMaterial material = instances[emitter.instance];
         float3 given = max(material.emission, 0.0);
@@ -470,7 +485,7 @@ void raygen()
         positions[pixel] = float4(0.0, 0.0, 0.0, 0.0);
         return;
     }
-    const Hit found = trace(eye, along, camera.zFar);
+    const Hit found = nearest(eye, along, camera.zFar);
     if (found.distance < 0.0) {
         picture[pixel] = float4(throughGlass(eye, along, camera.zFar, spread, pixel, size, alongX, alongY, skyColor(sun, along)), 1.0);
         positions[pixel] = float4(0.0, 0.0, 0.0, 0.0);
@@ -499,7 +514,7 @@ void raygen()
     if (surface.roughness < reflectionRoughness) {
         float3 way = reflect(along, surface.normal);
         way = normalize(lerp(way, around(way, random(pixel, state.frame, 101), random(pixel, state.frame, 102)), saturate(surface.alpha + surface.blur)));
-        const Hit bounced = trace(lifted, way, 200.0);
+        const Hit bounced = nearest(lifted, way, 200.0);
         if (bounced.distance < 0.0) mirrored = skyColor(sun, way);
         else {
             float3 there, thereFlat;

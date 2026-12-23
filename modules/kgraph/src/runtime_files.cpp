@@ -630,7 +630,7 @@ namespace kgraph
 
     auto Runtime::Impl::IsResourceField(const kecs::FieldDescription& field) -> bool
     {
-            static const std::set<std::string, std::less<>> kinds { "resource", "Image", "Buffer", "Sampler", "BufferView", "AccelerationStructure", "Mesh" };
+            static const std::set<std::string, std::less<>> kinds { "resource", "Image", "Buffer", "Sampler", "BufferView", "RayScene", "Mesh" };
             return field.size == sizeof(Held) && kinds.contains(field.type);
         }
 
@@ -2421,21 +2421,20 @@ namespace kgraph
 
             auto state = std::make_shared<RayState>();
             state->filter = filter->id;
+            state->pack = pack;
             if (const auto it = inputs.find("masked"); it != inputs.end() && it->second.value.String() && !it->second.value.String()->empty() && world)
                 state->masked = world->Find(*it->second.value.String());
             if (const auto it = inputs.find("noShadow"); it != inputs.end() && it->second.value.String() && !it->second.value.String()->empty() && world)
                 state->unshadowing = world->Find(*it->second.value.String());
+            for (const auto& [name, surface] : { std::pair { "surface", &state->surface }, std::pair { "maskedSurface", &state->maskedSurface } })
+                if (const auto it = inputs.find(name); it != inputs.end() && it->second.value.String() && !it->second.value.String()->empty()) *surface = *it->second.value.String();
             const auto mesh = kor::capi::MeshOf(pack->handle);
             for (const auto& range : *ranges) {
                 const auto field = [&](const char* name) { const Value* found = range.Find(name); return found && found->Number() ? *found->Number() : 0.0; };
                 const auto indexCount = static_cast<kor::u64>(field("indexCount"));
-                if (indexCount < 3) { state->bottoms.push_back(nullptr); continue; }
-                kor::AccelerationStructure::Builder builder;
-                builder.AddGeometry({ .mesh = mesh, .firstVertex = static_cast<kor::u64>(std::max(0.0, field("vertexOffset"))), .vertexCount = 0,
-                                      .firstIndex = static_cast<kor::u64>(field("firstIndex")), .indexCount = indexCount });
-                auto bottom = builder.Build();
-                if (!bottom.Valid()) return Fail(bottom.Failure() ? bottom.Failure()->message : std::string("a mesh's structure could not be made"));
-                state->bottoms.push_back(MakeResource(std::move(bottom)));
+                if (indexCount < 3) { state->meshes.emplace_back(); continue; }
+                state->meshes.push_back({ .mesh = mesh, .firstVertex = static_cast<kor::u64>(std::max(0.0, field("vertexOffset"))), .vertexCount = 0,
+                                          .firstIndex = static_cast<kor::u64>(field("firstIndex")), .indexCount = indexCount });
             }
             const auto buffer = [](const kor::u64 bytes, kor::ResourceRef<kor::Buffer>& written) -> Held {
                 auto made = kor::Buffer::RawBuilder {}.SetRawSize(static_cast<kor::i64>(std::max<kor::u64>(bytes, 16)))
@@ -2444,89 +2443,86 @@ namespace kgraph
                 written = kor::ResourceRef<kor::Buffer>(made);
                 return MakeResource(std::move(made));
             };
-            state->scene = buffer(16, state->sceneWritten);
             const EntityList* list = built.contains(filter->id) ? built.at(filter->id).listed.get() : nullptr;
-            state->meshOfRoom = std::max<std::size_t>(64, list ? list->entities.size() * 2 : 0);
-            state->meshOf = buffer(state->meshOfRoom * 4, state->meshOfWritten);
-            if (!state->scene || !state->meshOf) return Fail("its buffers could not be made");
-            const std::uint32_t none[4] { ~0u, 0u, 0u, 0u };
-            state->sceneWritten->Write(std::span<const std::uint32_t>(none));
+            state->room = std::max<std::size_t>(64, list ? list->entities.size() * 2 : 0);
+            state->index = buffer(16, state->indexWritten);
+            state->meshOf = buffer(state->room * 4, state->meshOfWritten);
+            if (!state->index || !state->meshOf) return Fail("its buffers could not be made");
+            // A part a geometry, and two geometries a mesh at most: opaque, and masked.
+            auto scene = kor::RayScene::Builder {}.SetRoom(static_cast<kor::u32>(state->room), static_cast<kor::u32>(std::max<std::size_t>(state->meshes.size() * 2, 1))).Build();
+            if (!scene.Valid()) return Fail(scene.Failure() ? scene.Failure()->message : std::string("its scene could not be made"));
+            state->scene = kor::ResourceRef<kor::RayScene>(scene);
+            state->held = MakeResource(std::move(scene));
+            state->held->node = node.id;
+            state->indexNow = { ~0u, 0u, 0u, 0u };
+            state->indexWritten->Write(std::span<const std::uint32_t>(state->indexNow));
             out.rays = state;
-            UpdateRays(node.id, out, true);
-            out.outputs["scene"].resource = state->scene;
+            out.outputs["structure"].resource = state->held;
+            out.outputs["scene"].resource = state->index;
             out.outputs["meshOf"].resource = state->meshOf;
+            out.outputs["count"].value = 0.0;
+            UpdateRays(out);
             return {};
         }
 
-    auto Runtime::Impl::UpdateRays(const std::string& id, Built& node, const bool building) -> void
+    auto Runtime::Impl::UpdateRays(Built& node) -> void
     {
             RayState& state = *node.rays;
             const auto found = built.find(state.filter);
             const EntityList* list = found == built.end() ? nullptr : found->second.listed.get();
             if (!list || !world) return;
-            // What the instances are now, as one number.
-            std::uint64_t now = 1469598103934665603ull;
-            const auto mix = [&](const void* data, const std::size_t size) {
-                const auto* bytes = static_cast<const unsigned char*>(data);
-                for (std::size_t i = 0; i < size; ++i) now = (now ^ bytes[i]) * 1099511628211ull;
+            const std::size_t count = list->entities.size();
+            // More of them than there is room for: the node is made again, with more.
+            if (count > state.room) { node.signature.clear(); stale = true; return; }
+            const auto geometryOf = [&](const std::uint32_t mesh, const bool masked) -> const kor::Resource<kor::RayGeometry>& {
+                auto& geometry = state.geometries[{ mesh, masked }];
+                if (!geometry.Valid())
+                    geometry = kor::RayGeometry::Builder {}.Add(state.meshes[mesh], { .name = masked ? state.maskedSurface : state.surface, .opaque = !masked }).Build();
+                return geometry;
             };
-            std::vector<kecs::Mat4> placed;
-            placed.reserve(list->entities.size());
-            for (std::size_t i = 0; i < list->entities.size(); ++i) {
-                const kecs::Entity entity = list->entities[i];
-                placed.push_back(world->Alive(entity) ? world->WorldMatrix(entity) : kecs::Mat4 {});
-                mix(placed.back().m.data(), sizeof(float) * 16);
-                const std::uint32_t group = list->grouped && i < list->groupOf.size() ? list->groupOf[i] : 0u;
-                const bool masked = state.masked != kecs::NoComponent && world->Alive(entity) && world->Has(entity, state.masked);
-                const bool unshadowing = state.unshadowing != kecs::NoComponent && world->Alive(entity) && world->Has(entity, state.unshadowing);
-                mix(&group, sizeof group);
-                mix(&masked, sizeof masked);
-                mix(&unshadowing, sizeof unshadowing);
+            state.rows.resize(std::max(state.rows.size(), count));
+            std::vector<std::uint32_t> meshOf(count, 0u);
+            bool any = false;
+            for (std::size_t i = 0; i < state.rows.size(); ++i) {
+                RayState::Row& row = state.rows[i];
+                const kecs::Entity entity = i < count ? list->entities[i] : kecs::NullEntity;
+                const std::uint32_t mesh = i < count && list->grouped && i < list->groupOf.size() ? list->groupOf[i] : 0u;
+                if (i < count) meshOf[i] = mesh;
+                if (i >= count || !world->Alive(entity) || mesh >= state.meshes.size() || state.meshes[mesh].indexCount == 0) {
+                    if (row.instance) state.scene->Remove(std::exchange(row.instance, {}));
+                    continue;
+                }
+                const bool masked = state.masked != kecs::NoComponent && world->Has(entity, state.masked);
+                const kor::u8 mask = state.unshadowing != kecs::NoComponent && world->Has(entity, state.unshadowing) ? 0x02 : 0x03;
+                const kecs::Mat4 placed = world->WorldMatrix(entity);
+                const auto transform = [&] {
+                    kor::Mat4 matrix;
+                    for (int column = 0; column < 4; ++column)
+                        for (int at = 0; at < 4; ++at) matrix[column][at] = placed.At(column, at);
+                    return matrix;
+                };
+                if (row.instance && (row.mesh != mesh || row.masked != masked)) state.scene->Remove(std::exchange(row.instance, {}));
+                if (!row.instance) {
+                    row.instance = state.scene->Add(geometryOf(mesh, masked), { .transform = transform(), .index = static_cast<kor::u32>(i), .mask = mask });
+                } else {
+                    if (std::memcmp(row.transform.m.data(), placed.m.data(), sizeof(float) * 16) != 0) state.scene->Move(row.instance, transform());
+                    if (row.mask != mask) state.scene->SetMask(row.instance, mask);
+                }
+                row.mesh = mesh;
+                row.masked = masked;
+                row.mask = mask;
+                row.transform = placed;
+                any = any || static_cast<bool>(row.instance);
             }
-            if (state.made && now == state.seen) return;
-            state.seen = now;
-            state.made = true;
-            kor::AccelerationStructure::Builder builder;
-            std::vector<std::uint32_t> meshOf(list->entities.size(), 0u);
-            for (std::size_t i = 0; i < list->entities.size(); ++i) {
-                const std::uint32_t group = list->grouped && i < list->groupOf.size() ? list->groupOf[i] : 0u;
-                meshOf[i] = group;
-                if (group >= state.bottoms.size() || !state.bottoms[group]) continue;
-                kor::Mat4 transform;
-                for (int column = 0; column < 4; ++column)
-                    for (int row = 0; row < 4; ++row) transform[column][row] = placed[i].At(column, row);
-                const kecs::Entity entity = list->entities[i];
-                builder.AddInstance({ .blas = kor::capi::AccelerationStructureOf(state.bottoms[group]->handle), .transform = transform,
-                                      .instanceCustomIndex = static_cast<kor::u32>(i), .hitGroupIndex = 0,
-                                      .opaque = !(state.masked != kecs::NoComponent && world->Alive(entity) && world->Has(entity, state.masked)),
-                                      .mask = static_cast<kor::u8>(state.unshadowing != kecs::NoComponent && world->Alive(entity) && world->Has(entity, state.unshadowing) ? 0x02 : 0x03) });
-            }
-            if (builder.instances.empty()) {
-                // Nothing left to place: no scene, rather than the one of what was there before.
-                node.outputs["count"].value = 0.0;
-                if (!state.top) return;
-                retiredResources.push_back(std::move(state.top));
-                const std::uint32_t none[4] { ~0u, 0u, 0u, 0u };
-                state.sceneWritten->Write(std::span<const std::uint32_t>(none));
-                return;
-            }
-            auto top = builder.Build();
-            if (!top.Valid()) return;
-            if (state.top) retiredResources.push_back(std::move(state.top));
-            state.top = MakeResource(std::move(top));
-            const auto index = kor::Bindless::AccelerationStructure(kor::capi::AccelerationStructureOf(state.top->handle));
-            const std::uint32_t scene[4] { index.Valid() ? index.index : ~0u, static_cast<std::uint32_t>(list->entities.size()), 0u, 0u };
-            state.sceneWritten->Write(std::span<const std::uint32_t>(scene));
-            // More instances than its row buffer has room for: the node is made again, with more.
-            if (meshOf.size() > state.meshOfRoom) { node.signature.clear(); stale = true; }
-            else if (!meshOf.empty()) state.meshOfWritten->Write(std::span<const std::uint32_t>(meshOf));
-            node.outputs["structure"].resource = state.top;
-            node.outputs["count"].value = static_cast<double>(list->entities.size());
-            // What is wired to the structure itself is built again with the new one; what reads it by its index is not.
-            const bool direct = current && std::ranges::any_of(current->nodes, [&](const Node& other) {
-                return std::ranges::any_of(other.inputs, [&](const auto& input) { return input.second.link && input.second.link->node == id && input.second.link->output == "structure"; });
-            });
-            if (!building && direct) { node.stamp = ++counter; stale = true; }
+            state.rows.resize(count);
+            if (!meshOf.empty() && meshOf != state.meshOfNow) state.meshOfWritten->Write(std::span<const std::uint32_t>(meshOf));
+            state.meshOfNow = std::move(meshOf);
+            // While nothing is placed there is no scene to say the index of.
+            const auto index = any ? kor::Bindless::RayScene(state.scene) : kor::DescriptorIndex {};
+            const std::array<std::uint32_t, 4> now { index.Valid() ? index.index : ~0u, any ? static_cast<std::uint32_t>(count) : 0u, 0u, 0u };
+            if (now != state.indexNow) state.indexWritten->Write(std::span<const std::uint32_t>(now));
+            state.indexNow = now;
+            node.outputs["count"].value = any ? static_cast<double>(count) : 0.0;
         }
 
     auto Runtime::Impl::IndirectCommands(const Inputs& inputs, const bool gpu) -> Expected<std::pair<std::vector<std::byte>, std::size_t>>

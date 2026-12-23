@@ -803,7 +803,7 @@ bool kengine_pass_script_register(KengineDocument* document, const char* name, c
             type.fields.push_back({ Text(fields[i].name), Text(fields[i].type), fields[i].offset, fields[i].size, nullptr });
         }
         static const std::set<std::string, std::less<>> kinds { "Image", "Buffer", "ImageView", "BufferView", "Sampler", "Framebuffer", "Mesh", "Shader",
-                                                                "AccelerationStructure", "ComputePipeline", "GraphicsPipeline", "RayTracingPipeline" };
+                                                                "RayGeometry", "RayScene", "ComputePipeline", "GraphicsPipeline", "RayTracingPipeline" };
         for (size_t i = 0; i < port_count; ++i) {
             const KenginePassPort& given = ports[i];
             if (!given.name || !*given.name) { Fail(std::format("a port of '{}' needs a name", name)); return false; }

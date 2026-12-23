@@ -2,6 +2,7 @@
 // row of the instances, by InstanceID() — and black where it hits none.
 
 import koral_bindless;
+import koral_rays;
 
 struct Instance {
     float4 place;
@@ -10,6 +11,8 @@ struct Instance {
 StructuredBuffer<Instance> instances;
 StructuredBuffer<uint4> scene;      // x: the structure's bindless index
 [[vk::image_format("rgba8")]] RWTexture2D<float4> target;
+
+[KoralRay] [SpecializationConstant] const uint radiance = 0;
 
 struct Payload {
     float4 color;
@@ -30,7 +33,7 @@ void raygenMain()
     payload.color = float4(1.0, 0.0, 1.0, 1.0);
     // No entity, no structure: nothing is hit.
     if (scene[0].x == ~0u) { target[at] = float4(0.0, 0.0, 0.0, 1.0); return; }
-    TraceRay(kor::accelerationStructure(scene[0].x), RAY_FLAG_NONE, 0xFF, 0, 0, 0, ray, payload);
+    trace(kor::accelerationStructure(scene[0].x), radiance, ray, payload);
     target[at] = payload.color;
 }
 
@@ -45,3 +48,7 @@ void hitMain(inout Payload payload, BuiltInTriangleIntersectionAttributes attrib
 {
     payload.color = float4(instances[InstanceID()].color.rgb, 1.0);
 }
+
+// What is seen through is no hit.
+[shader("anyhit")]
+void seenThrough(inout Payload payload) { IgnoreHit(); }

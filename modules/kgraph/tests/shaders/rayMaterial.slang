@@ -1,7 +1,7 @@
 // Entities seen by rays, each in its own colour: a field of the ray tracing pipeline's component — its material — which
 // the TraceRays fills a buffer of, an element an entity of its `entities`, in the order a RayScene of them numbers them.
 
-import koral_bindless;
+import koral_rays;
 import entity;
 
 struct Material {
@@ -9,8 +9,10 @@ struct Material {
     [entity("ID")] uint id;
 };
 [entity("PER_INSTANCE")] StructuredBuffer<Material> materials;
-StructuredBuffer<uint4> scene;      // x: the structure's bindless index
+RaytracingAccelerationStructure scene;
 [[vk::image_format("rgba8")]] RWTexture2D<float4> target;
+
+[KoralRay] [SpecializationConstant] const uint radiance = 0;
 
 struct Payload {
     float4 color;
@@ -29,7 +31,7 @@ void raygenMain()
     ray.TMax = 100.0;
     Payload payload;
     payload.color = float4(1.0, 0.0, 1.0, 1.0);
-    TraceRay(kor::accelerationStructure(scene[0].x), RAY_FLAG_NONE, 0xFF, 0, 0, 0, ray, payload);
+    trace(scene, radiance, ray, payload);
     target[at] = payload.color;
 }
 

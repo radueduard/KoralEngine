@@ -298,22 +298,25 @@ void computeMain(uint3 id : SV_DispatchThreadID)
             return out;
         }
 
-        /** A ray generation shader, a miss shader and a hit group — with an any hit shader and an intersection shader, when asked for. */
+        /** A ray generation shader, a miss shader and a closest hit shader — with an any hit shader and an intersection shader, when asked for. */
         inline std::string RayTracing(const Session::ShaderChoice& c)
         {
-            std::string out = "// $NAME: a ray for each pixel of `target`, traced into `scene`: a ray generation shader, a miss shader, and a hit group";
-            out += c.intersection ? " of an intersection shader (a sphere in each box)" : " of triangles";
+            std::string out = "// $NAME: a ray for each pixel of `target`, traced into `scene`: a ray generation shader, a miss shader, and a closest hit shader";
+            out += c.intersection ? " of what an intersection shader finds (a sphere in each box)" : " of triangles";
             out += c.anyHit ? " with an any hit shader" : "";
-            out += ".\n// A RayTracingPipeline names it as `raygen`, `miss[0]` and `hitGroup[0]`'s, and a TraceRays covers `target`.\n"
-                   "// Wire an image to `param.target` and an AccelerationStructure to `param.scene`.\nmodule $NAME;\n\n"
-                   "import koral_math;\nimport koral_bounds;\n\n[[vk::image_format(\"rgba8\")]] RWTexture2D<float4> target;\nRaytracingAccelerationStructure scene;\n\n"
+            out += ".\n// A RayTracingPipeline names it as `raygen`, `ray[0].miss` and `hit[0]`'s, the ray and the hit called\n"
+                   "// `radiance` as here, and a TraceRays covers `target`.\n"
+                   "// Wire an image to `param.target` and a RayScene's `structure` to `param.scene`.\nmodule $NAME;\n\n"
+                   "import koral_math;\nimport koral_bounds;\nimport koral_rays;\n\n"
+                   "// A kind of ray, by the name the pipeline gives it.\n[KoralRay] [SpecializationConstant] const uint radiance = 0;\n\n"
+                   "[[vk::image_format(\"rgba8\")]] RWTexture2D<float4> target;\nRaytracingAccelerationStructure scene;\n\n"
                    "struct Payload {\n    float3 color;\n};\n\n";
             const std::string hit = c.intersection ? "Attributes" : "BuiltInTriangleIntersectionAttributes";
             if (c.intersection) out += "// What the intersection shader says of a hit, for the hit shaders.\nstruct Attributes {\n    float3 normal;\n};\n\n";
             out += "[shader(\"raygeneration\")]\nvoid raygenMain()\n{\n    const uint2 at = DispatchRaysIndex().xy;\n"
                    "    const float2 uv = KoralPixelUv(at, DispatchRaysDimensions().xy);\n"
                    "    RayDesc ray;\n    ray.Origin = float3(uv * 2.0 - 1.0, -1.0);\n    ray.Direction = float3(0.0, 0.0, 1.0);\n    ray.TMin = 0.001;\n    ray.TMax = 1000.0;\n"
-                   "    Payload payload;\n    payload.color = float3(0.0);\n    TraceRay(scene, RAY_FLAG_NONE, 0xFF, 0, 1, 0, ray, payload);\n"
+                   "    Payload payload;\n    payload.color = float3(0.0);\n    trace(scene, radiance, ray, payload);\n"
                    "    target[at] = float4(payload.color, 1.0);\n}\n\n"
                    "[shader(\"miss\")]\nvoid missMain(inout Payload payload)\n{\n    payload.color = float3(0.1, 0.1, 0.2);     // what a ray that hits nothing sees\n}\n\n";
             out += "[shader(\"closesthit\")]\nvoid closestHitMain(inout Payload payload, " + hit + " hit)\n{\n";

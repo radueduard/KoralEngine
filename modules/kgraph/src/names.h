@@ -38,7 +38,7 @@ namespace kgraph
 
     /**
      * What a pipeline's setting is called as a node's input. One that takes a shader is named for the stage it is —
-     * `vertex`, `fragment`, `tessellationControl`, `miss[0]`, `hitGroup[0].closestHit` — and the node has
+     * `vertex`, `fragment`, `tessellationControl`, `ray[0].miss`, `hit[0].closestHit` — and the node has
      * `<stage>.module` and `<stage>.entry` for it. What goes with a shader goes by the stage too (`vertex.layout`),
      * or by its own name (`patchControlPoints`). Anything else is as InputName has it.
      */
@@ -73,7 +73,7 @@ namespace kgraph
     /** Whether a component field of this type holds a resource: a shared reference to one, whatever its kind. */
     inline bool IsResourceType(const std::string_view type)
     {
-        return type == "resource" || type == "Image" || type == "Buffer" || type == "Sampler" || type == "BufferView" || type == "AccelerationStructure"
+        return type == "resource" || type == "Image" || type == "Buffer" || type == "Sampler" || type == "BufferView" || type == "RayScene"
             || type == "Mesh";
     }
 }

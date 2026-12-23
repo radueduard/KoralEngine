@@ -184,7 +184,7 @@ namespace kgraph
     struct PassScriptPort {
         std::string name;               ///< The member: the node's input or output.
         /// What it is, as Koral's bindings name it: "Image", "Buffer", "ImageView", "BufferView", "Sampler",
-        /// "Framebuffer", "Mesh", "Shader", "AccelerationStructure", "ComputePipeline", "GraphicsPipeline".
+        /// "Framebuffer", "Mesh", "Shader", "RayGeometry", "RayScene", "ComputePipeline", "GraphicsPipeline".
         std::string type;
         bool output = false;            ///< A @NodeOutput: made by the script, given on. Else wired in.
         bool writes = false;            ///< A @NodeInput the script writes, not only reads: `@NodeInput(writes = true)`.

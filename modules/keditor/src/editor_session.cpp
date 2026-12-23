@@ -1661,7 +1661,7 @@ namespace keditor
             { "Vertex", "Vertex and fragment shaders: each entity's mesh drawn, or one triangle over the whole picture. For a GraphicsPipeline and a Draw." },
             { "MeshShading", "Mesh shaders and a fragment shader: triangles made with no vertex buffer, a group at a time. For a GraphicsPipeline drawn with eMesh." },
             { "Compute", "Works on an image, a group of pixels at a time: for a ComputePipeline and a Dispatch." },
-            { "RayTracing", "A ray generation shader, a miss shader and a hit group: a ray traced for each pixel. For a RayTracingPipeline and a TraceRays." },
+            { "RayTracing", "A ray generation shader, a miss shader and what a ray does where it hits: a ray traced for each pixel. For a RayTracingPipeline and a TraceRays." },
         };
         return kinds;
     }

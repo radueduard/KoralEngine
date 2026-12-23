@@ -214,7 +214,7 @@ namespace keditor
         /** @brief Every entry point of the project's shaders of @p stage: what a pipeline's slot for it offers. */
         [[nodiscard]] std::vector<ShaderPick> ShadersOf(std::string_view stage) const;
         /**
-         * @brief Gives a pipeline's slot — `vertex`, `hitGroup[0].closestHit`, or nothing for a ComputePass's own — a shader.
+         * @brief Gives a pipeline's slot — `vertex`, `hit[0].closestHit`, or nothing for a ComputePass's own — a shader.
          *        @p module and @p entry are what is named.
          */
         void SetShader(const std::string& node, const std::string& slot, const std::string& module, const std::string& entry);
@@ -225,7 +225,7 @@ namespace keditor
         bool DropShader(const std::string& node, const std::string& slot, std::string_view stage, const std::string& asset);
         /** @brief Takes a pipeline's shader out of a slot. */
         void ClearShader(const std::string& node, const std::string& slot);
-        /** @brief How many items a pipeline's list of shaders has: `miss`, `hitGroup`, `callable`, given or asked for. */
+        /** @brief How many items a pipeline's list of shaders has: `ray`, `hit`, `callable`, given or asked for. */
         [[nodiscard]] int ShaderListSize(const std::string& node, std::string_view list) const;
         /** @brief One more item in such a list, empty. */
         void AddToShaderList(const std::string& node, std::string_view list);

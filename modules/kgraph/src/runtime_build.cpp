@@ -686,7 +686,7 @@ namespace kgraph
                                 if (inputs.contains(taken)) return Fail(std::format("'{}' is named and wired both: one or the other", shown));
                                 if (!entryPoint) return Fail("the framework describes no Shader builder");
                                 // The entry point, when it is not said: the stage's name and Main, as shaders here are written — of
-                                // a hit group's, the stage's own: `hitGroup[0].closestHit`'s is closestHitMain, `miss[1]`'s missMain.
+                                // a ray's and a hit's, the stage's own: `hit[0].closestHit`'s is closestHitMain, `ray[1].miss`'s missMain.
                                 std::string stage = shown.substr(shown.rfind('.') == std::string::npos ? 0 : shown.rfind('.') + 1);
                                 stage = stage.substr(0, stage.find('['));
                                 std::string main = function && !function->empty() ? *function : stage + "Main";
@@ -1729,10 +1729,11 @@ namespace kgraph
                 KoralResource* const handle = inputs.at("pipeline").resource->handle;
                 const auto compute = rays ? kor::ResourceRef<const kor::ComputePipeline>() : kor::ResourceRef<const kor::ComputePipeline>(kor::capi::ComputePipelineOf(handle));
                 const auto tracing = rays ? kor::ResourceRef<const kor::RayTracingPipeline>(kor::capi::RayTracingPipelineOf(handle)) : kor::ResourceRef<const kor::RayTracingPipeline>();
-                plan->record = [compute, tracing, rays, indirectBuffer, indirectOffset, info = *info, run](kor::CommandBuffer& cb, const PassContext&) {
+                plan->record = [compute, tracing, rays, indirectBuffer, indirectOffset, info = *info, run](kor::CommandBuffer& cb, const PassContext& context) {
                     if (run->items.empty()) return;
                     if (rays) cb.BindRayTracingPipeline(tracing);
                     else cb.BindComputePipeline(compute);
+                    context.SeesScenes(cb);
                     if (info->hasSet) cb.BindDescriptorSet(0, info->set);
                     for (const Item& item : run->items) {
                         if (item.set.Get()) cb.BindDescriptorSet(1, item.set);
@@ -1883,13 +1884,14 @@ namespace kgraph
                 if (indirectBuffer.Get()) plan->uses.push_back({ bufferUse(indirectBuffer), true, false });
                 if (countBuffer.Get()) plan->uses.push_back({ bufferUse(countBuffer), true, false });
                 plan->entities = run;
-                plan->record = [=, info = *info, t0 = taskGroups[0], t1 = taskGroups[1], t2 = taskGroups[2]](kor::CommandBuffer& cb, const PassContext&) {
+                plan->record = [=, info = *info, t0 = taskGroups[0], t1 = taskGroups[1], t2 = taskGroups[2]](kor::CommandBuffer& cb, const PassContext& context) {
                     const auto extent = framebuffer->Extent();
                     if (run->idle) return;   // left as it was drawn last: not cleared, and nothing drawn
                     cb.BeginRendering(render);   // with nothing to draw, it still clears
                     // Bound with what goes with it: a pipeline made for another mesh's layout is bound as the node's is.
                     const auto ready = [&](const kor::ResourceRef<const kor::GraphicsPipeline>& bind) {
                         cb.BindGraphicsPipeline(bind);
+                        context.SeesScenes(cb);
                         const auto box = [&](const std::optional<std::vector<float>>& given, const int at, const kor::u32 otherwise) {
                             return given ? static_cast<kor::u32>((*given)[static_cast<std::size_t>(at)]) : otherwise;
                         };
@@ -3209,8 +3211,9 @@ namespace kgraph
             case KORAL_RESOURCE_DESCRIPTOR_SET_LAYOUT: return "DescriptorSetLayout";
             case KORAL_RESOURCE_FRAMEBUFFER: return "Framebuffer";
             case KORAL_RESOURCE_MESH: return "Mesh";
-            case KORAL_RESOURCE_ACCELERATION_STRUCTURE: return "AccelerationStructure";
             case KORAL_RESOURCE_DESCRIPTOR_HEAP: return "DescriptorHeap";
+            case KORAL_RESOURCE_RAY_GEOMETRY: return "RayGeometry";
+            case KORAL_RESOURCE_RAY_SCENE: return "RayScene";
             }
             return "Resource";
         }

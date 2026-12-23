@@ -86,7 +86,7 @@ namespace keditor
 
     bool HoldsResource(const std::string_view type)
     {
-        return type == "resource" || type == "Image" || type == "Buffer" || type == "Sampler" || type == "BufferView" || type == "AccelerationStructure"
+        return type == "resource" || type == "Image" || type == "Buffer" || type == "Sampler" || type == "BufferView" || type == "RayScene"
             || type == "Mesh";
     }
     bool Editable(const std::string_view type)
