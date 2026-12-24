@@ -34,6 +34,16 @@ namespace kasset
         /// metallic and roughness in one (g and b).
         std::string albedoMap, normalMap, roughnessMap, emissiveMap, occlusionMap;
         std::string specularMap, shininessMap, alphaMap;   ///< The classic ones'.
+        float normalScale = 1.f;                    ///< How strongly the normal picture tilts the surface.
+        float occlusionStrength = 1.f;              ///< How much of the occlusion picture is taken: 0 none, 1 all.
+        float ior = 1.5f;                           ///< How strongly it bends light, and so how much it mirrors head on.
+        float clearcoat = 0.f, clearcoatRoughness = 0.f;    ///< A thin clear layer over it: how much of one, and how rough.
+        float transmission = 0.f;                   ///< How much of the light not mirrored goes through it: glass.
+        /// How its pictures lie on it: a texture coordinate is scaled, turned (radians, as glTF's KHR_texture_transform
+        /// does) and moved. One for all of them, the albedo's — or, with no albedo picture, the first's it has.
+        float uvOffset[2] { 0.f, 0.f }, uvScale[2] { 1.f, 1.f }, uvRotation = 0.f;
+        enum class Wrap { eRepeat, eMirror, eClamp };
+        Wrap wrapU = Wrap::eRepeat, wrapV = Wrap::eRepeat;  ///< What is past a picture's edge.
     };
 
     struct ModelNode {
@@ -87,15 +97,31 @@ namespace kasset
      *        scale, each at times of its own, in seconds from the clip's start; what a channel keys nothing of is left.
      */
     struct ModelAnimation {
+        /// What is between two keys: a way straight from one to the next, the first of them held, or a curve by the tangents
+        /// each has going in and coming out (a cubic Hermite spline's, a second long).
+        enum class Interpolation : std::uint8_t { eLinear, eStep, eCubic };
         struct Channel {
             int node = -1;                          ///< Among Model::nodes.
             std::vector<float> positionTimes, positions;    ///< Three numbers a key.
             std::vector<float> rotationTimes, rotations;    ///< Four a key.
             std::vector<float> scaleTimes, scales;          ///< Three a key.
+            Interpolation position = Interpolation::eLinear, rotation = Interpolation::eLinear, scale = Interpolation::eLinear;
+            /// Only of an eCubic one: each key's going in and then coming out, of as many numbers each as the key.
+            std::vector<float> positionTangents, rotationTangents, scaleTangents;
         };
         std::string name;
         float duration = 0.f;                       ///< In seconds.
         std::vector<Channel> channels;
+    };
+
+    /**
+     * @brief A skeleton: the joints that move together, parents before their children. What bends any of the file's meshes,
+     *        or — in a file that has only a clip, as a motion capture's — what the clip moves. A clip fits another
+     *        file's skeleton when its joints are called what this one's are.
+     */
+    struct ModelSkeleton {
+        std::string name;                           ///< Its first joint's.
+        std::vector<int> joints;                    ///< Among Model::nodes.
     };
 
     struct Model {
@@ -105,6 +131,9 @@ namespace kasset
         std::vector<ModelCamera> cameras;
         std::vector<ModelSkin> skins;
         std::vector<ModelAnimation> animations;
+        std::vector<ModelSkeleton> skeletons;
+        /// What the pictures in the file itself are called (kasset/packed.h): what a material names one by, after the file.
+        std::vector<std::string> pictures;
         /// What the file calls each of its meshes, by its index among them: what a mesh is found by again when the file is
         /// read again with its meshes in another order.
         std::vector<std::string> meshNames;

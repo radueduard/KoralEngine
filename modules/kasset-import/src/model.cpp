@@ -1,5 +1,6 @@
 #include <kasset/import.h>
 #include <kasset/meta.h>
+#include <kasset/packed.h>
 
 #include <kecs/json.h>
 #include <koralModelImport.h>
@@ -7,7 +8,10 @@
 #include <algorithm>
 #include <bit>
 #include <cctype>
+#include <cmath>
 #include <format>
+#include <set>
+#include <span>
 #include <unordered_map>
 #include <cstring>
 #include <cstdlib>
@@ -92,18 +96,75 @@ namespace kasset
         }
     }
 
-    std::expected<ModelArtifact, std::string> ReadModel(const std::filesystem::path& file, const MeshImport& import)
+    namespace {
+        /** The skeletons in @p model: the joints of what is skinned, or, where nothing is, what its clips move — each with those it is over. */
+        std::vector<ModelSkeleton> SkeletonsOf(const Model& model)
+        {
+            std::vector<bool> joint(model.nodes.size(), false);
+            const auto mark = [&](const int node) { if (node >= 0 && static_cast<std::size_t>(node) < joint.size()) joint[static_cast<std::size_t>(node)] = true; };
+            for (const auto& skin : model.skins) for (const auto& of : skin.joints) mark(of.node);
+            if (model.skins.empty()) for (const auto& clip : model.animations) for (const auto& channel : clip.channels) mark(channel.node);
+            // Each joint in the skeleton of the highest joint over it, nodes between that are none passed by.
+            std::vector<ModelSkeleton> skeletons;
+            std::vector<int> in(model.nodes.size(), -1);
+            for (std::size_t i = 0; i < model.nodes.size(); ++i) {
+                const int parent = model.nodes[i].parent;      // before it, so already placed
+                in[i] = parent >= 0 ? in[static_cast<std::size_t>(parent)] : -1;
+                if (!joint[i]) continue;
+                if (in[i] < 0) { in[i] = static_cast<int>(skeletons.size()); skeletons.push_back({ model.nodes[i].name, {} }); }
+                skeletons[static_cast<std::size_t>(in[i])].joints.push_back(static_cast<int>(i));
+            }
+            // One node that something moves is a thing that moves, not a skeleton.
+            if (model.skins.empty()) std::erase_if(skeletons, [](const ModelSkeleton& skeleton) { return skeleton.joints.size() < 2; });
+            return skeletons;
+        }
+
+        ModelAnimation::Interpolation BetweenOf(const kmdl::Importer::Animation::Interpolation between)
+        {
+            using From = kmdl::Importer::Animation::Interpolation;
+            return between == From::eStep ? ModelAnimation::Interpolation::eStep : between == From::eCubic ? ModelAnimation::Interpolation::eCubic : ModelAnimation::Interpolation::eLinear;
+        }
+
+        /** How @p material 's pictures lie: as its albedo's does, or else the first's it has. */
+        const kmdl::Importer::Material::Sampling& SamplingOf(const kmdl::Importer::Material& material)
+        {
+            using Map = kmdl::Importer::Material::Map;
+            for (const auto& [path, map] : { std::pair { &material.albedoTexturePath, Map::eAlbedo }, { &material.diffuseTexturePath, Map::eDiffuse },
+                                             { &material.normalTexturePath, Map::eNormal }, { &material.roughnessTexturePath, Map::eRoughness },
+                                             { &material.metallicTexturePath, Map::eMetallic }, { &material.emissiveTexturePath, Map::eEmissive },
+                                             { &material.ambientOcclusionTexturePath, Map::eAmbientOcclusion } })
+                if (*path) return material.SamplingOf(map);
+            return material.SamplingOf(Map::eAlbedo);
+        }
+    }
+
+    std::expected<ModelArtifact, std::string> ReadModel(const std::filesystem::path& file, const MeshImport& import, const Cache* packed)
     {
-        const auto importer = kmdl::Importer::Load(file);
-        if (!importer) return std::unexpected(std::format("'{}' could not be read as a model", file.generic_string()));
-        auto scene = importer->LoadScene();
+        const auto importer = kmdl::Importer::Open(file);
+        if (!importer) return std::unexpected(std::format("'{}' could not be read as a model: {}", file.generic_string(), importer.error().message));
+        auto scene = (*importer)->LoadScene();
         ModelArtifact read;
         Model& model = read.model;
-        // A picture as the file names it: from the model's folder, or whole.
-        const auto picture = [](const std::optional<std::filesystem::path>& path) {
+        // The pictures in the file itself, called what they are named by after it.
+        for (std::size_t i = 0; i < scene.images.size(); ++i) {
+            const auto& image = scene.images[i];
+            model.pictures.push_back(PackedName(i, image.name, image.extension));
+            if (!packed) continue;
+            if (const auto put = PutPacked(*packed, { file, model.pictures.back() }, std::as_bytes(std::span(image.bytes))); !put) return std::unexpected(put.error());
+        }
+        // A picture as the file names it: from the model's folder, or whole. One in it, as if it were that folder.
+        const auto picture = [&](const std::optional<std::filesystem::path>& path) {
             if (!path || path->empty()) return std::string();
+            if (const auto index = kmdl::Importer::EmbeddedIndex(*path)) {
+                if (*index >= model.pictures.size()) return std::string();
+                return (file.filename() / model.pictures[*index]).generic_string();
+            }
             return path->generic_string();
         };
+        std::string ending = file.extension().string();
+        std::ranges::transform(ending, ending.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        // The formats that say what light a surface gives off, and mean it: the rest often carry a colour nobody set.
+        const bool saysEmission = ending == ".gltf" || ending == ".glb" || ending == ".vrm" || ending.starts_with(".usd");
         for (const auto& from : scene.materials) {
             ModelMaterial material;
             material.name = from.name;
@@ -122,9 +183,34 @@ namespace kasset
             // than as a mirror. One that gives either, or a picture, is as it says.
             if (material.roughnessMap.empty() && material.metallic >= 1.f && material.roughness >= 1.f) material.metallic = 0.f;
             material.emissiveMap = picture(from.emissiveTexturePath);
-            // A file's emissive factor is what its emissive picture is multiplied by: with no picture, there is none.
-            if (!material.emissiveMap.empty()) for (int i = 0; i < 3; ++i) material.emission[i] = from.emissiveFactor[i];
+            // A file's emissive factor is what its emissive picture is multiplied by: with no picture, there is none, but in
+            // the formats that mean what they say of it.
+            if (!material.emissiveMap.empty() || saysEmission) for (int i = 0; i < 3; ++i) material.emission[i] = from.emissiveFactor[i] * from.emissiveStrength;
             material.occlusionMap = picture(from.ambientOcclusionTexturePath);
+            material.normalScale = from.normalScale;
+            material.occlusionStrength = from.occlusionStrength;
+            material.ior = from.ior;
+            material.clearcoat = from.clearcoat;
+            material.clearcoatRoughness = from.clearcoatRoughness;
+            material.transmission = from.transmission;
+            const auto& laid = SamplingOf(from);
+            material.uvOffset[0] = laid.offset.x; material.uvOffset[1] = laid.offset.y;
+            material.uvScale[0] = laid.scale.x; material.uvScale[1] = laid.scale.y;
+            material.uvRotation = laid.rotation;
+            const auto wrap = [](const kmdl::Importer::Material::Wrap mode) {
+                return mode == kmdl::Importer::Material::Wrap::eMirror ? ModelMaterial::Wrap::eMirror
+                     : mode == kmdl::Importer::Material::Wrap::eClamp ? ModelMaterial::Wrap::eClamp : ModelMaterial::Wrap::eRepeat;
+            };
+            material.wrapU = wrap(laid.wrapU);
+            material.wrapV = wrap(laid.wrapV);
+            // Shown as it is, whatever the light: all of its colour is given off, and nothing mirrored.
+            if (from.unlit) {
+                for (int i = 0; i < 3; ++i) { material.emission[i] = material.albedo[i]; material.albedo[i] = 0.f; }
+                material.emissiveMap = material.albedoMap;
+                material.metallic = 0.f;
+                material.roughness = 1.f;
+                material.ior = 1.f;
+            }
             // Described the classic way: its own colours, and what is not physical of it.
             if (from.model == kmdl::Importer::Material::Model::eClassic) {
                 material.model = ModelMaterial::Model::eClassic;
@@ -211,9 +297,21 @@ namespace kasset
                 for (const auto& v : channel.positions) to.positions.insert(to.positions.end(), { v.x, v.y, v.z });
                 for (const auto& v : channel.rotations) to.rotations.insert(to.rotations.end(), { v.x, v.y, v.z, v.w });
                 for (const auto& v : channel.scales) to.scales.insert(to.scales.end(), { v.x, v.y, v.z });
+                to.position = BetweenOf(channel.positionInterpolation);
+                to.rotation = BetweenOf(channel.rotationInterpolation);
+                to.scale = BetweenOf(channel.scaleInterpolation);
+                // Each key's: how it is come into, then how it is gone out of.
+                const auto keys = [](const auto& tangents, std::vector<float>& flat, const int n) {
+                    const auto one = [&](const auto& value) { for (int c = 0; c < n; ++c) flat.push_back(value[c]); };
+                    for (std::size_t k = 0; k < std::min(tangents.in.size(), tangents.out.size()); ++k) { one(tangents.in[k]); one(tangents.out[k]); }
+                };
+                keys(channel.positionTangents, to.positionTangents, 3);
+                keys(channel.rotationTangents, to.rotationTangents, 4);
+                keys(channel.scaleTangents, to.scaleTangents, 3);
             }
             model.animations.push_back(std::move(animation));
         }
+        model.skeletons = SkeletonsOf(model);
         static constexpr float Degrees = 180.f / 3.14159265358979323846f;
         for (const auto& from : scene.lights) {
             ModelLight light;
@@ -275,10 +373,43 @@ namespace kasset
         if (!cache) return ReadModel(file, import);
         const Key key = ModelKey(file, import);
         if (const auto bytes = cache->Read("models", key, ".kmodel"))
-            if (auto kept = DeserializeModel(*bytes)) return kept;     // one not read is made again, in its place
-        auto read = ReadModel(file, import);
+            if (auto kept = DeserializeModel(*bytes)) {     // one not read is made again, in its place
+                // Its pictures are beside it in the cache: with any gone, all are put there again.
+                std::error_code failed;
+                if (std::ranges::all_of(kept->model.pictures, [&](const std::string& name) { return std::filesystem::exists(PackedPath(*cache, { file, name }), failed); })) return kept;
+            }
+        auto read = ReadModel(file, import, cache);
         // Not kept is only made again next time: what was read is as good.
         if (read) (void)cache->Write("models", key, ".kmodel", Serialize(*read));
         return read;
+    }
+
+    std::filesystem::path Unpacked(const std::filesystem::path& file, const Cache& cache)
+    {
+        const auto picture = PackedIn(file);
+        if (!picture) return file;
+        const std::filesystem::path at = PackedPath(cache, *picture);
+        std::error_code failed;
+        if (!at.empty() && !std::filesystem::exists(at, failed)) (void)ImportModel(picture->model, {}, &cache);
+        return at;
+    }
+
+    std::vector<std::filesystem::path> PicturesBeside(const std::filesystem::path& file)
+    {
+        std::vector<std::filesystem::path> beside;
+        const auto read = ReadModel(file, {});
+        if (!read) return beside;
+        for (const ModelMaterial& material : read->model.materials)
+            for (const std::string* map : { &material.albedoMap, &material.normalMap, &material.roughnessMap, &material.emissiveMap, &material.occlusionMap,
+                                            &material.specularMap, &material.shininessMap, &material.alphaMap }) {
+                if (map->empty()) continue;
+                std::filesystem::path path(*map);
+                // Whole where the importer found it beside the model: from there it is.
+                if (path.is_absolute()) path = path.lexically_relative(file.parent_path());
+                path = path.lexically_normal();
+                if (path.empty() || path.is_absolute() || *path.begin() == ".." || *path.begin() == file.filename()) continue;
+                if (!std::ranges::contains(beside, path)) beside.push_back(std::move(path));
+            }
+        return beside;
     }
 }

@@ -146,3 +146,69 @@ TEST(Animation, ASkinsJointsAreWhereTheyAreAfterTheirInverseBind)
     other.skin = 3;
     EXPECT_FALSE(JointMatrices(placed.world, placed.body, other, *placed.model, joints));
 }
+
+// Between two keys: held at the first, straight, or along the curve their tangents make.
+TEST(Animation, AChannelGoesFromKeyToKeyAsItSays)
+{
+    using Between = ModelAnimation::Interpolation;
+    const auto at = [](const Between how, const float t, std::vector<float> tangents = {}) {
+        Placed placed;
+        auto& channel = placed.model->animations[1].channels[0];
+        channel.position = how;
+        channel.positionTangents = std::move(tangents);
+        placed.world.Add<Animator>(placed.whole, Animator { .model = "@arm.gltf", .clip = "lift" });
+        Animate(placed.world, placed.models, t);
+        return placed.world.PositionOf(placed.arm).y;
+    };
+    EXPECT_FLOAT_EQ(at(Between::eLinear, 0.5f), 1.5f);
+    EXPECT_FLOAT_EQ(at(Between::eStep, 1.9f), 1.f);
+    // No slope at either end eases in and out; the straight line's own slope at both is the straight line.
+    EXPECT_FLOAT_EQ(at(Between::eCubic, 0.5f, std::vector<float>(12, 0.f)), 1.f + 2.f * (3.f * 0.0625f - 2.f * 0.015625f));
+    EXPECT_NEAR(at(Between::eCubic, 0.5f, { 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0 }), 1.5f, 1e-5f);
+    // Tangents that are not there for every key: straight, and nothing read past their end.
+    EXPECT_FLOAT_EQ(at(Between::eCubic, 0.5f, { 0, 0, 0 }), 1.5f);
+}
+
+// A clip of another file's moves the nodes that are called what its own are, wherever they are in either file.
+TEST(Animation, AClipOfAnotherFileIsPlayedByTheNodesNames)
+{
+    Placed placed;
+    auto walk = std::make_shared<Model>();
+    walk->nodes.push_back({ .name = "tail" });
+    walk->nodes.push_back({ .name = "root" });
+    walk->nodes.push_back({ .name = "arm", .parent = 1 });
+    ModelAnimation step { .name = "step", .duration = 1.f };
+    step.channels.push_back({ .node = 2, .positionTimes = { 0.f, 1.f }, .positions = { 0, 1, 0, 0, 1, 4 } });
+    step.channels.push_back({ .node = 0, .positionTimes = { 0.f, 1.f }, .positions = { 9, 9, 9, 9, 9, 9 } });
+    walk->animations.push_back(step);
+    bool read = false;
+    const ModelSource models = [&](const std::string& file) -> std::shared_ptr<const Model> {
+        if (file == "@walk.fbx") return read ? walk : nullptr;
+        return placed.models(file);
+    };
+    const auto play = [&](const std::string& clip) {
+        auto animator = *placed.world.Get<Animator>(placed.whole);
+        animator.clip = clip;
+        animator.fade = 0.f;
+        placed.world.Add<Animator>(placed.whole, animator);
+    };
+    // Its own goes on until the other file is read.
+    Animate(placed.world, models, 0.25f);
+    play("@walk.fbx#clip:0");
+    Animate(placed.world, models, 0.25f);
+    EXPECT_NEAR(placed.Turn().z, std::sin(3.14159265f / 8.f), 1e-4f);
+    read = true;
+    Animate(placed.world, models, 0.5f);
+    EXPECT_FLOAT_EQ(placed.world.PositionOf(placed.arm).z, 2.f);
+    EXPECT_FLOAT_EQ(placed.world.PositionOf(placed.root).x, 0.f) << "the tail is none of this model's";
+    // By its name, and by the file alone.
+    for (const char* clip : { "@walk.fbx#step", "@walk.fbx" }) {
+        const auto found = FindClip(placed.model, clip, models);
+        ASSERT_TRUE(found && found->clip) << clip;
+        ASSERT_EQ(found->clip->channels.size(), 1u) << clip;
+        EXPECT_EQ(found->clip->channels[0].node, 1) << clip;
+        EXPECT_EQ(FindClip(placed.model, clip, models, found), found) << "found once";
+    }
+    const auto none = FindClip(placed.model, "@walk.fbx#run", models);
+    EXPECT_TRUE(none && !none->clip);
+}

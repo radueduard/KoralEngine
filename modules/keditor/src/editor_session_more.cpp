@@ -817,6 +817,20 @@ namespace keditor
                                 : std::format("{} is {}'s {}.", asset->label, name, best->second));
             return true;
         }
+        case Asset::Kind::eClip: {
+            // Played by the Animator it is dropped on, or the one over it: a clip of its own model by its name there.
+            kecs::Entity with = entity;
+            while (!with.IsNull() && !std::ranges::contains(doc.ComponentsOf(with), std::string("Animator"))) with = doc.World().ParentOf(with);
+            if (with.IsNull()) { Say(std::format("{} is played by an Animator, and neither {} nor anything it is under has one.", asset->label, name), true); return false; }
+            const kgraph::Value model = doc.Field(with, "Animator", "model");
+            const bool own = model.String() && *model.String() == asset->parent;
+            const auto called = [&](const Asset& other) { return other.kind == Asset::Kind::eClip && other.parent == asset->parent && other.label == asset->label; };
+            const bool alone = std::ranges::count_if(assets, called) == 1;
+            const std::string clip = !own ? id : alone ? asset->label : id.substr(id.rfind('#'));
+            if (!doc.SetField(with, "Animator", "clip", kgraph::Value(clip), &error)) { Say(error, true); return false; }
+            Say(std::format("{} plays {}.", doc.NameOf(with), asset->label));
+            return true;
+        }
         case Asset::Kind::ePrefab:
             // Dropped on an entity, a prefab's instance is made under it.
             return !PlacePrefab(id, entity).IsNull();

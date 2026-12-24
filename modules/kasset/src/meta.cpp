@@ -13,10 +13,11 @@
 namespace kasset
 {
     namespace {
-        constexpr std::array<std::pair<Kind, std::string_view>, 13> kinds { {
+        constexpr std::array<std::pair<Kind, std::string_view>, 15> kinds { {
             { Kind::eModel, "model" }, { Kind::eMesh, "mesh" }, { Kind::eMaterial, "material" },
             { Kind::eTexture, "texture" }, { Kind::eShader, "shader" }, { Kind::eShaderEntry, "shaderEntry" },
             { Kind::eLight, "light" }, { Kind::eCamera, "camera" }, { Kind::eScript, "script" },
+            { Kind::eClip, "clip" }, { Kind::eSkeleton, "skeleton" },
             { Kind::eScene, "scene" }, { Kind::ePrefab, "prefab" }, { Kind::eFunction, "function" },
             { Kind::eGenerated, "generated" },
         } };
@@ -47,16 +48,25 @@ namespace kasset
         return std::nullopt;
     }
 
+    std::span<const std::string_view> ModelEndings()
+    {
+        static constexpr std::string_view endings[] { ".gltf", ".glb", ".vrm", ".obj", ".fbx", ".dae", ".ply", ".stl", ".3ds", ".x3d", ".bvh", ".usd", ".usda", ".usdc", ".usdz" };
+        return endings;
+    }
+
+    std::span<const std::string_view> PictureEndings()
+    {
+        static constexpr std::string_view endings[] { ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".hdr", ".exr", ".ktx2", ".ktx", ".dds", ".psd" };
+        return endings;
+    }
+
     std::optional<Kind> KindOfFile(const std::filesystem::path& file)
     {
         const std::string name = Lower(file.filename().string());
         if (name.ends_with(".scene.json")) return Kind::eScene;
         const std::string extension = Lower(file.extension().string());
-        // What the framework's model importer reads (assimp's, and glTF's own), and its image importer.
-        static constexpr std::array<std::string_view, 12> models { ".gltf", ".glb", ".obj", ".fbx", ".dae", ".3ds", ".blend", ".ply", ".stl", ".x3d", ".usd", ".usdz" };
-        static constexpr std::array<std::string_view, 11> textures { ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".hdr", ".exr", ".ktx2", ".ktx", ".dds", ".psd" };
-        if (std::ranges::contains(models, extension)) return Kind::eModel;
-        if (std::ranges::contains(textures, extension)) return Kind::eTexture;
+        if (std::ranges::contains(ModelEndings(), extension)) return Kind::eModel;
+        if (std::ranges::contains(PictureEndings(), extension)) return Kind::eTexture;
         if (extension == ".slang") return Kind::eShader;
         if (extension == ".kt") return Kind::eScript;
         if (extension == ".prefab") return Kind::ePrefab;

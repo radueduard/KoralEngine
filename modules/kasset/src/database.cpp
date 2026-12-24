@@ -371,6 +371,18 @@ namespace kasset
         return at->second.kind;
     }
 
+    namespace {
+        /** The words a model's parts are named by after its file, `#clip:2`; a mesh is its number alone. */
+        constexpr std::array<std::pair<std::string_view, Kind>, 3> PartWords { { { "material:", Kind::eMaterial }, { "clip:", Kind::eClip }, { "skeleton:", Kind::eSkeleton } } };
+
+        Kind TakePartWord(std::string_view& what)
+        {
+            for (const auto& [word, kind] : PartWords)
+                if (what.starts_with(word)) { what.remove_prefix(word.size()); return kind; }
+            return Kind::eMesh;
+        }
+    }
+
     std::optional<Reference> Database::FromLegacy(const std::string_view legacy)
     {
         if (const auto at = _builtInsByLegacy.find(legacy); at != _builtInsByLegacy.end()) return Reference { at->second, {} };
@@ -398,14 +410,17 @@ namespace kasset
         const std::filesystem::path path(std::string(rest.substr(0, hash)));
         // Named from the assets folder, as the runtime names what is under it; or by its whole path.
         const Entry* entry = FindFile(path.is_absolute() ? path : AssetDirectory() / path);
-        if (!entry) return std::nullopt;
+        if (!entry) {
+            // A picture packed in a model (kasset/packed.h), named as if the model were its folder.
+            const Entry* model = hash == std::string_view::npos ? FindFile(path.is_absolute() ? path.parent_path() : AssetDirectory() / path.parent_path()) : nullptr;
+            if (!model || model->meta.kind != Kind::eModel) return std::nullopt;
+            auto picture = PartNamed(model->meta.id, Kind::eTexture, path.filename().string());
+            if (!picture) return std::nullopt;
+            return Reference { model->meta.id, *picture };
+        }
         if (hash == std::string_view::npos) return Reference { entry->meta.id, {} };
         std::string_view what = rest.substr(hash + 1);
-        Kind kind = Kind::eMesh;
-        if (what.starts_with("material:")) {
-            kind = Kind::eMaterial;
-            what.remove_prefix(9);
-        }
+        const Kind kind = TakePartWord(what);
         const auto index = Number(what);
         if (!index) return std::nullopt;
         auto part = PartAt(entry->meta.id, kind, *index);
@@ -431,6 +446,9 @@ namespace kasset
             switch (part->kind) {
             case Kind::eMesh: return part->index < 0 ? std::string() : std::format("{}#{}", named(), part->index);
             case Kind::eMaterial: return part->index < 0 ? std::string() : std::format("{}#material:{}", named(), part->index);
+            case Kind::eClip: return part->index < 0 ? std::string() : std::format("{}#clip:{}", named(), part->index);
+            case Kind::eSkeleton: return part->index < 0 ? std::string() : std::format("{}#skeleton:{}", named(), part->index);
+            case Kind::eTexture: return std::format("{}/{}", named(), part->name);
             case Kind::eShaderEntry: return std::format("shader:{}#{}", file.stem().string(), part->name);
             default: return {};
             }
@@ -472,12 +490,17 @@ namespace kasset
         const auto hash = rest.rfind('#');
         const std::filesystem::path path(std::string(rest.substr(0, hash)));
         const Entry* entry = FindFile(path.is_absolute() ? path : AssetDirectory() / path);
-        if (!entry) return std::nullopt;
+        if (!entry) {
+            const Entry* model = hash == std::string_view::npos ? FindFile(path.is_absolute() ? path.parent_path() : AssetDirectory() / path.parent_path()) : nullptr;
+            if (!model || model->meta.kind != Kind::eModel) return std::nullopt;
+            const Part* picture = model->meta.FindPart(Kind::eTexture, path.filename().string());
+            if (!picture) return std::nullopt;
+            return Reference { model->meta.id, picture->id };
+        }
         Reference reference { entry->meta.id, {} };
         if (hash != std::string_view::npos) {
             std::string_view what = rest.substr(hash + 1);
-            Kind kind = Kind::eMesh;
-            if (what.starts_with("material:")) { kind = Kind::eMaterial; what.remove_prefix(9); }
+            const Kind kind = TakePartWord(what);
             if (const auto index = Number(what))
                 if (const Part* part = entry->meta.PartAt(kind, *index)) reference.part = part->id;
         }

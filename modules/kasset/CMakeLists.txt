@@ -1,6 +1,6 @@
 # kasset: every asset of a project, by an ID that stays when its file moves; what is beside each file in its meta.
 # Stands alone — no GPU, no framework — so a build's tools can use it, and it is tested without either.
-add_library(kasset STATIC src/id.cpp src/meta.cpp src/database.cpp src/mesh.cpp src/cache.cpp src/artifact.cpp src/texture.cpp src/parameters.cpp src/rewrite.cpp src/beside.cpp src/manifest.cpp)
+add_library(kasset STATIC src/id.cpp src/meta.cpp src/database.cpp src/mesh.cpp src/cache.cpp src/artifact.cpp src/texture.cpp src/parameters.cpp src/rewrite.cpp src/beside.cpp src/packed.cpp src/manifest.cpp)
 add_library(KoralEngine::kasset ALIAS kasset)
 target_include_directories(kasset PUBLIC include)
 target_link_libraries(kasset PRIVATE kecs)   # kecs::json, for metas

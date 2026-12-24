@@ -25,24 +25,59 @@ public struct KoralPbrOf<S : IKoralSpecularLobe, D : IKoralDiffuseLobe> : IKoral
     public float occlusion;
     public float3 emission;
     public float opacity;
+    // What more a surface can have. A shader that says nothing of these gets a surface without them.
+    public float dielectric;                    // what it mirrors head on where it is not metal: KoralDielectricOf(ior)
+    public float clearcoat;                     // a thin clear layer over it: how much of one
+    public float clearcoatRoughness;
+    public float3 clearcoatNormal;              // the layer's own, smooth over a rough surface; 0 for the surface's
+
+    // (Written out: a field's own `= 0.04` is only for `= {}`, and a variable declared alone would hold anything.)
+    public __init()
+    {
+        normal = float3(0.0, 0.0, 1.0);
+        baseColor = 0.0;
+        metallic = 0.0;
+        roughness = 1.0;
+        occlusion = 1.0;
+        emission = 0.0;
+        opacity = 1.0;
+        dielectric = 0.04;
+        clearcoat = 0.0;
+        clearcoatRoughness = 0.0;
+        clearcoatNormal = 0.0;
+    }
+
+    float3 CoatNormal() { return dot(clearcoatNormal, clearcoatNormal) > 0.0 ? clearcoatNormal : normal; }
 
     public float3 Reflected(float3 toEye, float3 toLight, float3 light)
     {
+        float3 coated = 0.0;
+        float under = 1.0;      // what the layer lets through to what is under it
+        if (clearcoat > 0.0) {
+            const KoralAngles c = KoralAnglesOf(CoatNormal(), toEye, toLight);
+            coated = clearcoat * KoralGgxLobe.Reflected(c, float3(0.04), clamp(clearcoatRoughness, 0.03, 1.0)) * light * c.nl;
+            under = 1.0 - clearcoat * KoralFresnelSchlick(0.04, 1.0, c.vh);
+        }
         const KoralAngles a = KoralAnglesOf(normal, toEye, toLight);
-        if (a.nl <= 0.0) return 0.0;
-        const float3 f0 = KoralReflectanceAtNormal(baseColor, metallic);
+        if (a.nl <= 0.0) return coated;
+        const float3 f0 = KoralReflectanceAtNormal(baseColor, metallic, dielectric);
         const float3 mirrored = S.Reflected(a, f0, roughness) * KoralEnergyCompensation(f0, roughness, a.nv);
         const float3 taken = (1.0 - KoralFresnelSchlick(f0, a.vh)) * (1.0 - metallic) * baseColor * D.Reflected(a, roughness);
-        return (taken + mirrored) * light * a.nl;
+        return (taken + mirrored) * light * a.nl * under + coated;
     }
 
     public float3 Ambient<E : IKoralEnvironment>(E environment, float3 toEye)
     {
         const float nv = saturate(dot(normal, toEye));
-        const float3 f0 = KoralReflectanceAtNormal(baseColor, metallic);
+        const float3 f0 = KoralReflectanceAtNormal(baseColor, metallic, dielectric);
         const float3 shine = KoralEnvironmentReflectance(f0, roughness, nv) * KoralEnergyCompensation(f0, roughness, nv);
         const float3 taken = (1.0 - metallic) * baseColor * environment.Diffuse(normal);
-        return (taken + shine * environment.Specular(reflect(-toEye, normal), roughness)) * occlusion;
+        const float3 surface = (taken + shine * environment.Specular(reflect(-toEye, normal), roughness)) * occlusion;
+        if (clearcoat <= 0.0) return surface;
+        const float3 coatNormal = CoatNormal();
+        const float cv = saturate(dot(coatNormal, toEye));
+        const float3 coated = KoralEnvironmentReflectance(float3(0.04), clearcoatRoughness, cv) * environment.Specular(reflect(-toEye, coatNormal), clearcoatRoughness);
+        return surface * (1.0 - clearcoat * KoralFresnelSchlick(0.04, 1.0, cv)) + clearcoat * coated * occlusion;
     }
 
     public float3 Emitted() { return emission; }

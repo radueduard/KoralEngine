@@ -5,6 +5,7 @@
 #include <format>
 #include <cmath>
 #include <optional>
+#include <unordered_map>
 
 namespace kgraph
 {
@@ -16,10 +17,43 @@ namespace kgraph
             if (model.animations[i].name == name) return static_cast<int>(i);
         if (name.starts_with('#')) {
             int n = -1;
-            const auto [end, failed] = std::from_chars(name.data() + 1, name.data() + name.size(), n);
+            const std::size_t number = name.starts_with("#clip:") ? 6 : 1;
+            const auto [end, failed] = std::from_chars(name.data() + number, name.data() + name.size(), n);
             if (failed == std::errc {} && end == name.data() + name.size() && n >= 0 && n < static_cast<int>(model.animations.size())) return n;
         }
         return -1;
+    }
+
+    std::shared_ptr<const PlayedClip> FindClip(const std::shared_ptr<const Model>& onto, const std::string& name, const ModelSource& models, std::shared_ptr<const PlayedClip> known)
+    {
+        std::shared_ptr<const Model> from = onto;
+        std::string clip = name;
+        if (name.starts_with('@')) {
+            const auto hash = name.rfind('#');
+            from = models(name.substr(0, hash));
+            if (!from) return nullptr;
+            clip = hash == std::string::npos ? std::string() : name.substr(hash);
+        }
+        if (known && known->name == name && known->onto == onto && known->from == from) return known;
+        auto found = std::make_shared<PlayedClip>(PlayedClip { name, onto, from, nullptr });
+        int index = ClipOf(*from, clip);
+        if (index < 0 && name.starts_with('@') && clip.size() > 1) index = ClipOf(*from, std::string_view(clip).substr(1));     // by its name, after the file's
+        if (index < 0) return found;
+        const std::shared_ptr<const ModelAnimation> own(from, &from->animations[static_cast<std::size_t>(index)]);
+        if (from == onto) { found->clip = own; return found; }
+        // Another file's: each channel moves the node of this one that is called what its own is, the first so called.
+        std::unordered_map<std::string_view, int> called;
+        for (std::size_t i = 0; i < onto->nodes.size(); ++i) called.try_emplace(onto->nodes[i].name, static_cast<int>(i));
+        auto moved = std::make_shared<ModelAnimation>(ModelAnimation { .name = own->name, .duration = own->duration });
+        for (const auto& channel : own->channels) {
+            if (channel.node < 0 || static_cast<std::size_t>(channel.node) >= from->nodes.size()) continue;
+            const auto at = called.find(from->nodes[static_cast<std::size_t>(channel.node)].name);
+            if (at == called.end()) continue;
+            moved->channels.push_back(channel);
+            moved->channels.back().node = at->second;
+        }
+        found->clip = std::move(moved);
+        return found;
     }
 
     std::shared_ptr<NodeEntities> FindNodes(const kecs::World& world, const kecs::Entity root, const Model& model, std::shared_ptr<NodeEntities> known)
@@ -67,7 +101,7 @@ namespace kgraph
         };
 
         /** Where in @p times @p t falls: the key before it, the one after, and how far between. */
-        struct Between { std::size_t a = 0, b = 0; float f = 0.f; };
+        struct Between { std::size_t a = 0, b = 0; float f = 0.f, span = 0.f; };
         Between Find(const std::vector<float>& times, const float t)
         {
             if (times.size() < 2 || t <= times.front()) return {};
@@ -75,7 +109,17 @@ namespace kgraph
             const auto after = static_cast<std::size_t>(std::ranges::upper_bound(times, t) - times.begin());
             const std::size_t before = after - 1;
             const float span = times[after] - times[before];
-            return { before, after, span > 0.f ? (t - times[before]) / span : 0.f };
+            return { before, after, span > 0.f ? (t - times[before]) / span : 0.f, span };
+        }
+
+        using Interpolation = ModelAnimation::Interpolation;
+
+        /** Number @p c of a key's @p n, on the curve between two keys: by the way it goes out of the one and into the other. */
+        float Curve(const std::vector<float>& values, const std::vector<float>& tangents, const Between& at, const std::size_t n, const std::size_t c)
+        {
+            const float f = at.f, f2 = f * f, f3 = f2 * f;
+            const float out = tangents[(at.a * 2 + 1) * n + c] * at.span, in = tangents[at.b * 2 * n + c] * at.span;
+            return (2.f * f3 - 3.f * f2 + 1.f) * values[at.a * n + c] + (f3 - 2.f * f2 + f) * out + (3.f * f2 - 2.f * f3) * values[at.b * n + c] + (f3 - f2) * in;
         }
 
         kecs::Vec3 Lerp(const kecs::Vec3& a, const kecs::Vec3& b, const float f) { return { a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f }; }
@@ -116,19 +160,39 @@ namespace kgraph
                 if (channel.node < 0 || static_cast<std::size_t>(channel.node) >= pose.size()) continue;
                 Pose& node = pose[static_cast<std::size_t>(channel.node)];
                 node.moved = true;
-                if (!channel.positionTimes.empty() && channel.positions.size() >= channel.positionTimes.size() * 3) {
-                    const auto [a, b, f] = Find(channel.positionTimes, t);
-                    node.position = Lerp(Three(channel.positions, a), Three(channel.positions, b), f);
-                }
-                if (!channel.rotationTimes.empty() && channel.rotations.size() >= channel.rotationTimes.size() * 4) {
-                    const auto [a, b, f] = Find(channel.rotationTimes, t);
-                    node.rotation = Slerp(Four(channel.rotations, a), Four(channel.rotations, b), f);
-                }
-                if (!channel.scaleTimes.empty() && channel.scales.size() >= channel.scaleTimes.size() * 3) {
-                    const auto [a, b, f] = Find(channel.scaleTimes, t);
-                    node.scale = Lerp(Three(channel.scales, a), Three(channel.scales, b), f);
+                // Of @p n numbers a key: how it is between two of them, a curve only where every key has its tangents.
+                const auto how = [](const Interpolation asked, const std::vector<float>& times, const std::vector<float>& tangents, const std::size_t n) {
+                    return asked == Interpolation::eCubic && tangents.size() < times.size() * 2 * n ? Interpolation::eLinear : asked;
+                };
+                const auto three = [&](const std::vector<float>& times, const std::vector<float>& values, const std::vector<float>& tangents, const Interpolation asked, kecs::Vec3& to) {
+                    if (times.empty() || values.size() < times.size() * 3) return;
+                    const Between at = Find(times, t);
+                    switch (how(asked, times, tangents, 3)) {
+                    case Interpolation::eStep: to = Three(values, at.f < 1.f ? at.a : at.b); break;
+                    case Interpolation::eCubic: to = { Curve(values, tangents, at, 3, 0), Curve(values, tangents, at, 3, 1), Curve(values, tangents, at, 3, 2) }; break;
+                    case Interpolation::eLinear: to = Lerp(Three(values, at.a), Three(values, at.b), at.f); break;
+                    }
+                };
+                three(channel.positionTimes, channel.positions, channel.positionTangents, channel.position, node.position);
+                three(channel.scaleTimes, channel.scales, channel.scaleTangents, channel.scale, node.scale);
+                if (channel.rotationTimes.empty() || channel.rotations.size() < channel.rotationTimes.size() * 4) continue;
+                const Between at = Find(channel.rotationTimes, t);
+                switch (how(channel.rotation, channel.rotationTimes, channel.rotationTangents, 4)) {
+                case Interpolation::eStep: node.rotation = Four(channel.rotations, at.f < 1.f ? at.a : at.b); break;
+                case Interpolation::eCubic:
+                    node.rotation = kecs::Normalize({ Curve(channel.rotations, channel.rotationTangents, at, 4, 0), Curve(channel.rotations, channel.rotationTangents, at, 4, 1),
+                                                      Curve(channel.rotations, channel.rotationTangents, at, 4, 2), Curve(channel.rotations, channel.rotationTangents, at, 4, 3) });
+                    break;
+                case Interpolation::eLinear: node.rotation = Slerp(Four(channel.rotations, at.a), Four(channel.rotations, at.b), at.f); break;
                 }
             }
+        }
+
+        /** Whether two names are of one clip: `bend`, and `#0` when it is the first. */
+        bool SameClip(const PlayedClip& a, const PlayedClip& b)
+        {
+            if (a.name == b.name) return true;
+            return a.onto == b.onto && a.from == b.from && a.from == a.onto && a.clip == b.clip;
         }
 
         /** Where a clip of @p length is @p t seconds in, played on by @p step: round again, or held at its end. */
@@ -148,20 +212,23 @@ namespace kgraph
             if (animator.model.empty()) return;
             const auto model = models(animator.model);
             if (!model) return;
-            const int clip = ClipOf(*model, animator.clip);
-            if (clip < 0) return;
-            const ModelAnimation& playing = model->animations[static_cast<std::size_t>(clip)];
+            const bool another = !animator.started || animator.shown != animator.clip;
+            // Of a file that is still read: what is played goes on until it is.
+            auto found = FindClip(model, animator.clip, models, another ? nullptr : animator.playing);
+            if (!found && animator.started) found = FindClip(model, animator.shown, models, animator.playing);
+            if (!found || !found->clip) return;
+            const ModelAnimation& playing = *found->clip;
             animator.length = playing.duration;
             // Another clip than the one shown: from its start, faded into from the one before.
-            if (!animator.started || animator.shown != animator.clip) {
-                const int before = animator.started ? ClipOf(*model, animator.shown) : -1;
-                animator.from = before != clip ? before : -1;
+            if (!animator.started || animator.shown != found->name) {
+                animator.before = animator.started && animator.playing && animator.playing->clip && !SameClip(*animator.playing, *found) ? animator.playing : nullptr;
                 animator.fromTime = animator.time;
-                animator.fadeFor = animator.fading = animator.from >= 0 ? std::max(animator.fade, 0.f) : 0.f;
+                animator.fadeFor = animator.fading = animator.before ? std::max(animator.fade, 0.f) : 0.f;
                 if (animator.started) animator.time = 0.f;
-                animator.shown = animator.clip;
+                animator.shown = found->name;
                 animator.started = true;
             }
+            animator.playing = found;
             const float step = animator.paused ? 0.f : delta * animator.speed;
             animator.time = Advance(animator.time, step, playing.duration, animator.loop);
 
@@ -170,8 +237,9 @@ namespace kgraph
             Sample(playing, animator.time, pose);
             // A fade goes on with time, played or paused: how far into it this frame is, once it has gone on.
             if (animator.fading > 0.f) animator.fading = std::max(animator.fading - std::max(std::abs(step), delta), 0.f);
-            if (animator.fading > 0.f && animator.from >= 0 && static_cast<std::size_t>(animator.from) < model->animations.size()) {
-                const ModelAnimation& before = model->animations[static_cast<std::size_t>(animator.from)];
+            if (animator.fading > 0.f && animator.before) animator.before = FindClip(model, animator.before->name, models, animator.before);
+            if (animator.fading > 0.f && animator.before && animator.before->clip) {
+                const ModelAnimation& before = *animator.before->clip;
                 animator.fromTime = Advance(animator.fromTime, step, before.duration, animator.loop);
                 std::vector<Pose> was = Rest(*model);
                 Sample(before, animator.fromTime, was);

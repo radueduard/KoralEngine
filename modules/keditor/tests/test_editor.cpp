@@ -2677,6 +2677,81 @@ TEST_F(EditorTest, AModelsMeshesAreFoundByNameWhenTheFileReordersThem) {
     EXPECT_EQ(*held, std::format("{}#{}", pair, moved)) << "and the entity still has Tall";
 }
 
+// What is packed in a model is its own to list: its picture, a texture of the scene's like any other, and its clips, each
+// dropped on what is to play it — on another model too.
+TEST_F(EditorTest, AModelsPackedPictureAndClipsAreItsAssets) {
+    const auto project = scene::MakeProject("packed");
+    const auto models = project.directory / "assets" / "models";
+    std::filesystem::create_directories(models);
+    // A triangle of a red picture of one texel, on a node that a clip of a second moves; another file has a clip for the same node.
+    const auto write = [&](const char* file, const char* clip) {
+        std::ofstream(models / file) << std::format(R"({{ "asset": {{ "version": "2.0" }}, "scene": 0, "scenes": [ {{ "nodes": [ 0 ] }} ], "nodes": [ {{ "name": "lid", "mesh": 0 }} ],
+            "meshes": [ {{ "primitives": [ {{ "attributes": {{ "POSITION": 0 }}, "material": 0 }} ] }} ],
+            "animations": [ {{ "name": "{}", "samplers": [ {{ "input": 1, "output": 2 }} ], "channels": [ {{ "sampler": 0, "target": {{ "node": 0, "path": "translation" }} }} ] }} ],
+            "buffers": [ {{ "byteLength": 68, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAA=" }} ],
+            "bufferViews": [ {{ "buffer": 0, "byteLength": 36 }}, {{ "buffer": 0, "byteOffset": 36, "byteLength": 8 }}, {{ "buffer": 0, "byteOffset": 44, "byteLength": 24 }} ],
+            "accessors": [ {{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] }},
+                {{ "bufferView": 1, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [ 0 ], "max": [ 1 ] }}, {{ "bufferView": 2, "componentType": 5126, "count": 2, "type": "VEC3" }} ],
+            "images": [ {{ "name": "Skin", "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==" }} ],
+            "textures": [ {{ "source": 0 }} ], "materials": [ {{ "name": "paint", "pbrMetallicRoughness": {{ "baseColorTexture": {{ "index": 0 }} }} }} ] }})", clip);
+    };
+    write("box.gltf", "open");
+    write("moves.gltf", "slam");
+    Open(project.directory);
+    ASSERT_TRUE(Session().ImportModel(models / "box.gltf")) << Session().Status();
+    for (int i = 0; i < 400 && (i < 3 || Doc().Reading() > 0 || Doc().Runtime().Reading() > 0); ++i) Frame();
+
+    using Asset = keditor::Session::Asset;
+    kecs::Entity lid, whole;
+    for (const kecs::Entity entity : Doc().World().All()) {
+        if (Doc().NameOf(entity) == "lid") lid = entity;
+        if (std::ranges::contains(Doc().ComponentsOf(entity), std::string("Animator"))) whole = entity;
+    }
+    ASSERT_FALSE(lid.IsNull());
+    ASSERT_FALSE(whole.IsNull());
+    const auto listed = [&](const std::string& model) { Session().assetModel = model; (void)Session().Assets(); for (int i = 0; i < 60; ++i) Frame(); return Session().Assets(); };
+    const auto find = [](const std::vector<Asset>& assets, const Asset::Kind kind, const std::string& of) {
+        const auto it = std::ranges::find_if(assets, [&](const Asset& asset) { return asset.kind == kind && asset.parent == of; });
+        return it == assets.end() ? std::optional<Asset>() : std::optional(*it);
+    };
+    const auto assets = listed("@models/box.gltf");
+    const auto picture = find(assets, Asset::Kind::eTexture, "@models/box.gltf");
+    ASSERT_TRUE(picture);
+    EXPECT_EQ(picture->id, "@models/box.gltf/0-Skin.png");
+    EXPECT_EQ(picture->folder, "assets/models") << "with its model, and not where the cache has it";
+    EXPECT_TRUE(std::filesystem::exists(Doc().Runtime().AssetFile(picture->id)));
+    EXPECT_EQ(Doc().Field(lid, "PbrMaterial", "baseColorMap"), kgraph::Value(picture->id));
+    const auto held = Doc().Runtime().ResourceOf(picture->id);
+    ASSERT_TRUE(held);
+    EXPECT_FALSE(held->pending) << "it has come in as a file's does";
+
+    const auto open = find(assets, Asset::Kind::eClip, "@models/box.gltf");
+    ASSERT_TRUE(open);
+    EXPECT_EQ(open->label, "open");
+    ASSERT_TRUE(Session().GiveAsset(open->id, lid)) << Session().Status();
+    EXPECT_EQ(Doc().Field(whole, "Animator", "clip"), kgraph::Value("open")) << "its own, by its name: played by what is over the lid";
+    const auto slam = find(listed("@models/moves.gltf"), Asset::Kind::eClip, "@models/moves.gltf");
+    ASSERT_TRUE(slam);
+    ASSERT_TRUE(Session().GiveAsset(slam->id, whole)) << Session().Status();
+    EXPECT_EQ(Doc().Field(whole, "Animator", "clip"), kgraph::Value("@models/moves.gltf#clip:0"));
+    const kecs::Entity alone = Doc().CreateEntity("Alone");
+    EXPECT_FALSE(Session().GiveAsset(slam->id, alone)) << "nothing there plays clips";
+    Doc().Animate(0.5f);
+    for (int i = 0; i < 400 && Doc().Runtime().Reading() > 0; ++i) Frame();
+    Doc().Animate(0.25f);       // not to the end of its second: it loops, and is where it began there
+    EXPECT_GT(Doc().World().PositionOf(lid).y, 0.1f) << "moved by the other file's clip";
+
+    // Saved, each is named by its ID, and is the same again.
+    ASSERT_TRUE(Session().Save());
+    Open(project.directory);
+    for (int i = 0; i < 400 && (i < 3 || Doc().Runtime().Reading() > 0); ++i) Frame();
+    kecs::Entity again;
+    for (const kecs::Entity entity : Doc().World().All()) if (std::ranges::contains(Doc().ComponentsOf(entity), std::string("Animator"))) again = entity;
+    ASSERT_FALSE(again.IsNull());
+    EXPECT_EQ(Doc().Field(again, "Animator", "clip"), kgraph::Value("@models/moves.gltf#clip:0"));
+    EXPECT_EQ(Doc().Field(Doc().World().FindEntity("lid"), "PbrMaterial", "baseColorMap"), kgraph::Value("@models/box.gltf/0-Skin.png"));
+}
+
 // A model's material extracted is the project's own: a .kmat its entities follow, which the model's file no longer changes.
 TEST_F(EditorTest, AModelsMaterialExtractedIsTheProjectsOwn) {
     const auto project = scene::MakeProject("extracted");

@@ -10,7 +10,7 @@ namespace kasset
         constexpr char Magic[4] { 'K', 'M', 'D', 'L' };
         constexpr char MeshMagic[4] { 'K', 'M', 'S', 'H' };
         /// Goes up whenever what is written changes: one of another version is not read, and is made again.
-        constexpr std::uint32_t Version = 3;
+        constexpr std::uint32_t Version = 4;
 
         struct Writer {
             std::vector<std::byte> out;
@@ -68,6 +68,8 @@ namespace kasset
             io.Raw(m.diffuse); io.Raw(m.specular); io.Raw(m.shininess); io.Raw(m.alphaCutoff); io.Raw(m.blended); io.Raw(m.doubleSided);
             io.Text(m.albedoMap); io.Text(m.normalMap); io.Text(m.roughnessMap); io.Text(m.emissiveMap); io.Text(m.occlusionMap);
             io.Text(m.specularMap); io.Text(m.shininessMap); io.Text(m.alphaMap);
+            io.Raw(m.normalScale); io.Raw(m.occlusionStrength); io.Raw(m.ior); io.Raw(m.clearcoat); io.Raw(m.clearcoatRoughness); io.Raw(m.transmission);
+            io.Raw(m.uvOffset); io.Raw(m.uvScale); io.Raw(m.uvRotation); io.Raw(m.wrapU); io.Raw(m.wrapV);
         }
         template <typename IO, typename T> void Light(IO& io, T& l)
         {
@@ -80,17 +82,20 @@ namespace kasset
             io.Raw(c.height); io.Raw(c.aspect); io.Raw(c.zNear); io.Raw(c.zFar); io.Raw(c.node); io.Raw(c.atNode);
         }
         template <typename IO, typename T> void Skin(IO& io, T& s) { io.List(s.joints); }
+        template <typename IO, typename T> void Channel(IO& io, T& c)
+        {
+            io.Raw(c.node); io.List(c.positionTimes); io.List(c.positions); io.List(c.rotationTimes); io.List(c.rotations); io.List(c.scaleTimes); io.List(c.scales);
+            io.Raw(c.position); io.Raw(c.rotation); io.Raw(c.scale); io.List(c.positionTangents); io.List(c.rotationTangents); io.List(c.scaleTangents);
+        }
+        template <typename IO, typename T> void Skeleton(IO& io, T& s) { io.Text(s.name); io.List(s.joints); }
         template <typename IO, typename T> void Animation(IO& io, T& a)
         {
             io.Text(a.name); io.Raw(a.duration);
             if constexpr (std::is_const_v<T>) {
                 io.Raw(static_cast<std::uint32_t>(a.channels.size()));
-                for (const auto& c : a.channels) { io.Raw(c.node); io.List(c.positionTimes); io.List(c.positions); io.List(c.rotationTimes); io.List(c.rotations); io.List(c.scaleTimes); io.List(c.scales); }
+                for (const auto& c : a.channels) Channel(io, c);
             } else {
-                for (std::uint32_t i = 0, n = io.Count(); i < n && !io.failed; ++i) {
-                    auto& c = a.channels.emplace_back();
-                    io.Raw(c.node); io.List(c.positionTimes); io.List(c.positions); io.List(c.rotationTimes); io.List(c.rotations); io.List(c.scaleTimes); io.List(c.scales);
-                }
+                for (std::uint32_t i = 0, n = io.Count(); i < n && !io.failed; ++i) Channel(io, a.channels.emplace_back());
             }
         }
         template <typename IO, typename T> void Attribute(IO& io, T& a) { io.Text(a.semantic); io.Text(a.type); io.Raw(a.count); io.Raw(a.read); }
@@ -136,6 +141,9 @@ namespace kasset
         for (const auto& skin : model.skins) Skin(w, skin);
         w.Raw(static_cast<std::uint32_t>(model.animations.size()));
         for (const auto& animation : model.animations) Animation(w, animation);
+        w.Raw(static_cast<std::uint32_t>(model.skeletons.size()));
+        for (const auto& skeleton : model.skeletons) Skeleton(w, skeleton);
+        w.Texts(model.pictures);
         w.Texts(model.meshNames);
         w.Raw(model.boundsMin); w.Raw(model.boundsMax);
         w.Raw(static_cast<std::uint32_t>(model.attributes.size()));
@@ -166,6 +174,8 @@ namespace kasset
         for (std::uint32_t i = 0, n = r.Count(); i < n && !r.failed; ++i) Camera(r, model.cameras.emplace_back());
         for (std::uint32_t i = 0, n = r.Count(); i < n && !r.failed; ++i) Skin(r, model.skins.emplace_back());
         for (std::uint32_t i = 0, n = r.Count(); i < n && !r.failed; ++i) Animation(r, model.animations.emplace_back());
+        for (std::uint32_t i = 0, n = r.Count(); i < n && !r.failed; ++i) Skeleton(r, model.skeletons.emplace_back());
+        r.Texts(model.pictures);
         r.Texts(model.meshNames);
         r.Raw(model.boundsMin); r.Raw(model.boundsMax);
         for (std::uint32_t i = 0, n = r.Count(); i < n && !r.failed; ++i) Attribute(r, model.attributes.emplace_back());

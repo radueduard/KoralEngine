@@ -354,6 +354,8 @@ namespace kgraph
          *        project moved keeps its files; anywhere else, by its whole path.
          */
         [[nodiscard]] std::string AssetId(const std::filesystem::path& file, int mesh = -1) const;
+        /** @brief The file @p id — `@wall.png` — is read from: under the asset directory, or, packed in a model, where it was unpacked. */
+        [[nodiscard]] std::filesystem::path AssetFile(std::string_view id) const;
         /**
          * @brief What the model file at @p path holds, once it is read: asked for the first time, it starts being
          *        read off the frame, and this is null until it is. Null with @p error saying why, once it is known to

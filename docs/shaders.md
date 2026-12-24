@@ -156,7 +156,8 @@ The contracts a material kind and its shading are written to (see [scripts.md](s
 | | |
 |---|---|
 | `KoralSurface`, `KoralSurfaceAt(position, normal, uv, sampler)`, `KoralSurfaceOf(…, tangent, …)` | A point of a surface: its directions along it worked out from the fragment, or given (a ray's hit). |
-| `KoralMappedNormal(surface, texel)`, `KoralNormalTexelOf(rg)`, `KoralBlendNormalTexels(base, detail)` | A normal map's texel; one of two channels; one map's turn over another's. |
+| `KoralMappedNormal(surface, texel[, scale])`, `KoralNormalTexelOf(rg)`, `KoralBlendNormalTexels(base, detail)` | A normal map's texel; one of two channels; one map's turn over another's. |
+| `KoralLaidOn(surface, offset, scale, rotation, wrapU, wrapV)` | The surface with its pictures laid on it as a material says (glTF's texture transform and wrap modes). |
 | `KoralCubeEnvironment(cube, sampler, mips)` | The light from all round of a cube map, its mips blurred more and more (koral_lights has the rest of `IKoralEnvironment`). |
 | `IKoralShading`, `IKoralMaterial` | What a shading answers (`Reflected`, `Ambient`, `Emitted`, `Opacity`); what a material reads into one. |
 | `KoralLit(shading or material, surface — or position and normal —, camera, lights[, environment[, shadows]])` | The light sent to the eye, not tone mapped. |
@@ -166,7 +167,7 @@ The contracts a material kind and its shading are written to (see [scripts.md](s
 | | |
 |---|---|
 | `KoralPbrOf<S, D>` | Metal-rough, of any specular and diffuse lobe; energy compensated. |
-| `KoralPbr` | `KoralPbrOf<KoralGgxLobe, KoralLambertLobe>`: what PbrMaterial is read into. `KoralMatte(normal, color)` is one, matte. |
+| `KoralPbr` | `KoralPbrOf<KoralGgxLobe, KoralLambertLobe>`: what PbrMaterial is read into, a clear coat over it when `clearcoat` is more than 0. `KoralMatte(normal, color)` is one, matte. |
 | `KoralBlinnPhong` | A diffuse and a specular colour and a shininess: what BlinnPhongMaterial is read into. |
 | `KoralUnlit(color, opacity)` | Light of its own, nothing reflected. |
 

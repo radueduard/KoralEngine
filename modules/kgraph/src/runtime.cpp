@@ -63,6 +63,7 @@ namespace kgraph
 
     void Runtime::SetAssetDirectory(std::filesystem::path directory) { _impl->assetDirectory = std::move(directory); }
     const std::filesystem::path& Runtime::AssetDirectory() const { return _impl->Assets(); }
+    std::filesystem::path Runtime::AssetFile(const std::string_view id) const { return _impl->AssetFile(id.starts_with('@') ? id.substr(1) : id); }
     std::string Runtime::AssetId(const std::filesystem::path& file, const int mesh) const { return _impl->AssetId(file, mesh); }
     std::shared_ptr<const Model> Runtime::ModelOf(const std::filesystem::path& path, std::string* error) const
     {

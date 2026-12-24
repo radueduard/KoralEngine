@@ -98,6 +98,18 @@ _Avoid_: Cooked file, cache entry, import
 A Resource inside another Asset: a model's mesh, material or texture, known by its own sub-ID.
 _Avoid_: Sub-asset, child, mesh index
 
+**Packed picture**:
+A picture that is inside a model's file, as a `.glb`'s are: a Part of the model, named as if the model were a folder (`@fox.glb/2-Skin.png`), and read from the project's cache, where it is unpacked by what the model holds.
+_Avoid_: embedded texture
+
+**Clip**:
+A movement a model's file has, by its nodes' names: played by an Animator, on its own model or on another whose nodes are called the same.
+_Avoid_: animation (the movement seen), track
+
+**Skeleton**:
+The nodes of a model that bend its skinned meshes, as the file has them: a Part of the model.
+_Avoid_: rig, armature
+
 **Setup**:
 What every script is: `Initialize` and what follows its life. What it does each frame, at a fixed step, or as a Generator, it adds.
 _Avoid_: Script (for the base alone), behaviour

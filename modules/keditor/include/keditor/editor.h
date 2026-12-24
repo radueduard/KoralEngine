@@ -724,7 +724,7 @@ namespace keditor
 
         /** @brief Something of the project's that is in a file: what the Assets panel lists. */
         struct Asset {
-            enum class Kind : std::uint8_t { eModel, eMesh, eTexture, eShader, eScript, eScene, ePrefab, eMaterial, eGenerator, eFunction, eLight, eCamera };
+            enum class Kind : std::uint8_t { eModel, eMesh, eTexture, eShader, eScript, eScene, ePrefab, eMaterial, eGenerator, eFunction, eLight, eCamera, eClip, eSkeleton };
             Kind kind = Kind::eTexture;
             /// What it is picked by, and — for a mesh or a texture — what an entity's field holds to have it:
             /// `@textures/wall.png`, `@sponza.gltf#3`. A shader module is `shader:<module>` and each entry point of

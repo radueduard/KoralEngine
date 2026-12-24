@@ -11,6 +11,8 @@ using namespace kasset;
 TEST(Meta, KindsOfFiles)
 {
     EXPECT_EQ(KindOfFile("models/ship/Ship.GLTF"), Kind::eModel);
+    for (const auto ending : ModelEndings()) EXPECT_EQ(KindOfFile(std::format("ship{}", ending)), Kind::eModel) << ending;
+    for (const auto ending : PictureEndings()) EXPECT_EQ(KindOfFile(std::format("wall{}", ending)), Kind::eTexture) << ending;
     EXPECT_EQ(KindOfFile("wall.png"), Kind::eTexture);
     EXPECT_EQ(KindOfFile("sky.hdr"), Kind::eTexture);
     EXPECT_EQ(KindOfFile("lit.slang"), Kind::eShader);

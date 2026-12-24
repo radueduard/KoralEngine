@@ -10,6 +10,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,8 @@ namespace kasset
         eShaderEntry,   ///< An entry point of a module: only ever a part.
         eLight,         ///< A model's light: only ever a part.
         eCamera,        ///< A model's camera: only ever a part.
+        eClip,          ///< A model's clip, how its nodes move: only ever a part.
+        eSkeleton,      ///< A model's skeleton, the nodes that bend its meshes: only ever a part.
         eScript,
         eScene,
         ePrefab,
@@ -37,13 +40,19 @@ namespace kasset
     [[nodiscard]] std::string_view KindName(Kind kind);
     [[nodiscard]] std::optional<Kind> KindNamed(std::string_view name);
     /**
+     * @brief What a model's file, and a picture's, can end in: `.gltf`, `.png`. In lower case. The one list of each: what a
+     *        project lists, imports, watches and exports by. Only formats that are tested: Koral's own importer tests read a file of each.
+     */
+    [[nodiscard]] std::span<const std::string_view> ModelEndings();
+    [[nodiscard]] std::span<const std::string_view> PictureEndings();
+    /**
      * @brief The kind of asset a file is, by its name: a model (`.gltf`, `.obj`, `.fbx`...), a texture, a shader, a
      *        script, a scene (`.scene.json`), a prefab, a function, a material (`.kmat`), a generator's (`.kgen`).
      *        Nothing for a file that is no asset of itself: a glTF's `.bin`, an OBJ's `.mtl`, a meta.
      */
     [[nodiscard]] std::optional<Kind> KindOfFile(const std::filesystem::path& file);
 
-    /** @brief A part of an asset: a model's mesh, material, picture, light or camera, a shader module's entry point. */
+    /** @brief A part of an asset: a model's mesh, material, picture, light, camera, clip or skeleton, a shader module's entry point. */
     struct Part {
         Id id;
         Kind kind = Kind::eMesh;

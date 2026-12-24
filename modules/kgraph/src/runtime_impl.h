@@ -70,6 +70,7 @@
 #include <kasset/artifact.h>
 #include <kasset/beside.h>
 #include <kasset/meta.h>
+#include <kasset/packed.h>
 #include <kasset/import.h>
 
 #include <kgraph/entities.h>
@@ -2099,9 +2100,17 @@ namespace kgraph
 
         /** Where files named without their whole path are: the source's, for one that follows another. */
         [[nodiscard]] const std::filesystem::path& Assets() const;
-        /** A file named @p name — without the `@` — where it is: under @p directory, unless the name is a whole path. */
+        /**
+         * A file named @p name — without the `@` — where it is: under @p directory, unless the name is a whole path. One
+         * packed in a model, where it is unpacked to (kasset/packed.h).
+         */
         static std::filesystem::path FileNamed(const std::string_view name, const std::filesystem::path& directory);
         [[nodiscard]] std::filesystem::path AssetFile(const std::string_view name) const;
+        /** Where what is packed in models is put: in the project's cache, or, without one, among this machine's temporary files. */
+        static kasset::Cache PackedCache(const std::filesystem::path& assetDirectory);
+        /** Puts the picture @p id names there, when it is packed in a model and is not there yet. Reads files: off the frame. */
+        static void Unpack(std::string_view id, const std::filesystem::path& directory);
+        static void UnpackFor(const cook::Recipe& recipe, const std::filesystem::path& directory);
         [[nodiscard]] std::string AssetId(const std::filesystem::path& file, const int mesh) const;
 
         /** A picture of one texel: `white`, `black`, or `normal` — a surface's own normal, as a normal map has it. */

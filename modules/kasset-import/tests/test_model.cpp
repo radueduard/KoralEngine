@@ -4,6 +4,7 @@
 
 #include <kasset/id.h>
 #include <kasset/import.h>
+#include <kasset/packed.h>
 
 #include <algorithm>
 #include <format>
@@ -206,4 +207,51 @@ TEST_F(Folder, ReadOnceThenFromTheCache)
     ASSERT_TRUE(again);
     EXPECT_EQ(again->meshes.size(), 2u);
     EXPECT_NE(cache.Read("models", ModelKey(crate, {}), ".kmodel"), garbage);
+}
+
+// A picture packed in a model is one of its parts: named as if the model were a folder, and a file of the cache's.
+TEST_F(Folder, APicturePackedInAModelIsUnpacked)
+{
+    static constexpr std::string_view Bytes = "not a picture, but its bytes";      // nothing here reads it
+    std::ofstream(root / "box.gltf") << R"({ "asset": { "version": "2.0" }, "scene": 0, "scenes": [ { "nodes": [ 0 ] } ], "nodes": [ { "mesh": 0 } ],
+        "meshes": [ { "primitives": [ { "attributes": { "POSITION": 0 }, "material": 0 } ] } ],
+        "buffers": [ { "byteLength": 36, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA" } ],
+        "bufferViews": [ { "buffer": 0, "byteLength": 36 } ],
+        "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] } ],
+        "images": [ { "name": "Skin", "uri": "data:image/png;base64,bm90IGEgcGljdHVyZSwgYnV0IGl0cyBieXRlcw==" } ], "textures": [ { "source": 0 } ],
+        "materials": [ { "name": "paint", "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } } ] })";
+    const Cache cache(root / "cache");
+    const auto read = ImportModel(root / "box.gltf", {}, &cache);
+    ASSERT_TRUE(read) << read.error();
+    ASSERT_EQ(read->model.pictures.size(), 1u);
+    const auto paint = std::ranges::find(read->model.materials, std::string("paint"), &ModelMaterial::name);
+    ASSERT_NE(paint, read->model.materials.end());
+    EXPECT_EQ(paint->albedoMap, "box.gltf/" + read->model.pictures[0]);
+    const auto contents = [](const fs::path& file) { std::ifstream in(file, std::ios::binary); return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); };
+    const fs::path named = root / paint->albedoMap;
+    const auto packed = PackedIn(named);
+    ASSERT_TRUE(packed);
+    EXPECT_EQ(packed->Index(), 0);
+    const fs::path file = PackedPath(cache, *packed);
+    EXPECT_EQ(contents(file), Bytes);
+    // Gone from the cache, it is unpacked again: by who asks for it, and by a model read from the cache.
+    fs::remove(file);
+    EXPECT_EQ(contents(Unpacked(named, cache)), Bytes);
+    fs::remove(file);
+    ASSERT_TRUE(ImportModel(root / "box.gltf", {}, &cache));
+    EXPECT_EQ(contents(file), Bytes);
+    // A file that is in a folder is in no model.
+    EXPECT_FALSE(PackedIn(root / "textures" / "wall.png"));
+    EXPECT_EQ(Unpacked(root / "textures" / "wall.png", cache), root / "textures" / "wall.png");
+}
+
+// The skeleton a skin's joints make is one of the model's parts too.
+TEST_F(Folder, AModelsSkeletonIsItsJoints)
+{
+    const auto read = ReadModel(Bent(), {});
+    ASSERT_TRUE(read) << read.error();
+    ASSERT_EQ(read->model.skeletons.size(), 1u);
+    std::vector<std::string> joints;
+    for (const auto& joint : read->model.skeletons[0].joints) joints.push_back(read->model.nodes[static_cast<std::size_t>(joint)].name);
+    EXPECT_EQ(joints, (std::vector<std::string> { "root", "tip" }));
 }

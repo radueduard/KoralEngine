@@ -248,6 +248,11 @@ TEST_F(Project, OldReferencesAreTranslated)
     EXPECT_EQ(mesh.asset, material.asset);
     EXPECT_NE(mesh.part, material.part);
     EXPECT_EQ(database.FromLegacy("@sponza/Sponza.gltf#3"), mesh);    // the same part each time
+    // A picture packed in a model is named as if the model were a folder; its clips and skeletons as its materials are.
+    const Reference skin = roundTrip("@sponza/Sponza.gltf/2-Skin.png");
+    EXPECT_EQ(skin.asset, mesh.asset);
+    EXPECT_NE(skin.part, mesh.part);
+    EXPECT_NE(roundTrip("@sponza/Sponza.gltf#clip:1").part, roundTrip("@sponza/Sponza.gltf#skeleton:1").part);
     EXPECT_EQ(roundTrip("$cube").asset, cube);
     EXPECT_EQ(roundTrip("material:Gold").asset, gold);
     EXPECT_EQ(roundTrip("material:Gold").asset, Id::Named("material/Gold"));

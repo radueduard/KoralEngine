@@ -186,7 +186,7 @@ class Toon : Material() {
 }
 ```
 
-The engine's package has two: `PbrMaterial` (base colour, metallic, roughness, emission: what a glTF describes) and
+The engine's package has two: `PbrMaterial` (base colour, metallic, roughness, emission, a clear coat, how its pictures are laid on it: what a glTF describes) and
 `BlinnPhongMaterial` (diffuse, specular, shininess: what an OBJ, or an FBX's Phong, describes). A project's are found
 with its scripts.
 
@@ -274,6 +274,7 @@ entity; what it plays is its fields:
 val hero = world.placeModel("characters/hero.glb")
 // ... once world.has(hero, "Animator"):
 world.set(hero, "Animator", "clip", "Run")              // faded into over its `fade` seconds
+world.set(hero, "Animator", "clip", "@moves/run.fbx")   // another file's, for the same skeleton
 world.set(hero, "Animator", "speed", 1.5f)
 val done = world.fieldJson(hero, "Animator", "time").toFloat() >= world.fieldJson(hero, "Animator", "length").toFloat()
 ```

@@ -84,10 +84,42 @@ public KoralSurface KoralSurfaceOf(float3 position, float3 normal, float4 tangen
 }
 
 /** Which way a surface faces with its normal map's texel, as a normal map has it: 0.5, 0.5, 1 is straight out. */
-public float3 KoralMappedNormal(KoralSurface surface, float3 texel)
+public float3 KoralMappedNormal(KoralSurface surface, float3 texel) { return KoralMappedNormal(surface, texel, 1.0); }
+
+/** The same, tilted @p scale times as far as the map says. */
+public float3 KoralMappedNormal(KoralSurface surface, float3 texel, float scale)
 {
-    const float3 turned = texel * 2.0 - 1.0;
+    const float3 turned = (texel * 2.0 - 1.0) * float3(scale, scale, 1.0);
     return KoralSafeNormalize(surface.tangent * turned.x + surface.bitangent * turned.y + surface.normal * turned.z, surface.normal);
+}
+
+/** Where a picture is read at @p t past its edge: 0 again from its start, 1 mirrored, 2 its last texel. */
+float KoralWrapped(float t, int wrap)
+{
+    if (wrap == 1) return 1.0 - abs(t - 2.0 * floor(t * 0.5) - 1.0);
+    return wrap == 2 ? clamp(t, 0.0005, 0.9995) : t;        // a little within: a sampler that repeats blends the other edge in
+}
+
+/** Whether a picture is seen in a mirror at @p t. */
+bool KoralMirrored(float t, int wrap) { return wrap == 1 && t - 2.0 * floor(t * 0.5) > 1.0; }
+
+/**
+ * @p surface with its pictures laid on it as a material says: scaled, turned by @p rotation radians, then moved, as
+ * glTF's KHR_texture_transform has it. The directions a normal map is read along turn with them.
+ */
+public KoralSurface KoralLaidOn(KoralSurface surface, float2 offset, float2 scale, float rotation, int wrapU, int wrapV)
+{
+    KoralSurface laid = surface;
+    const float s = sin(rotation), c = cos(rotation);
+    const float2 scaled = surface.uv * scale;
+    const float2 at = float2(c * scaled.x + s * scaled.y, -s * scaled.x + c * scaled.y) + offset;
+    laid.uv = float2(KoralWrapped(at.x, wrapU), KoralWrapped(at.y, wrapV));
+    // Along the picture's own right and down: the ways its coordinates grow, over the surface.
+    const float2 way = float2(scale.x < 0.0 ? -1.0 : 1.0, scale.y < 0.0 ? -1.0 : 1.0);
+    const float2 turned = float2(KoralMirrored(at.x, wrapU) ? -1.0 : 1.0, KoralMirrored(at.y, wrapV) ? -1.0 : 1.0);
+    laid.tangent = ((surface.tangent * c * way.x) + (surface.bitangent * s * way.y)) * turned.x;
+    laid.bitangent = ((surface.bitangent * c * way.y) - (surface.tangent * s * way.x)) * turned.y;
+    return laid;
 }
 
 /** A normal map's texel of two channels (BC5, RG): the third worked out, as a texel KoralMappedNormal takes. */

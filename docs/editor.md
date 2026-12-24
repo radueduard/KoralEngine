@@ -573,6 +573,13 @@ in `assets/models`, with the files it names beside it — a glTF's buffers and p
 they name — so that the copy is read as the file was. One of the project's already is only picked. Either is then in the
 Assets panel, picked, in its folder.
 
+The models it can have are glTF (`.gltf`, `.glb`, `.vrm`; packed by Draco or meshopt too), FBX, OBJ, USD (`.usd`,
+`.usda`, `.usdc`, `.usdz`), Collada (`.dae`), PLY, STL, 3DS, X3D, and BVH, which is only a skeleton and a clip
+(`kasset::ModelEndings`; Koral's importer tests read a file of each). A picture packed in a model — a `.glb`'s, an FBX's
+own — is named as if the model were a folder, `@fox.glb/2-Skin.png`: it is unpacked into the project's cache, listed
+under the model, and imported and compressed as any other picture is. Not read: a mesh's morph targets, and what a USD
+file describes without faces (a Sphere, a Cube, a curve).
+
 A model is put in the scene by dragging it onto the scene or the scene tree, or with its **Import into the scene...**: that
 makes entities of it (`Document::ImportModel`): an entity for each
 thing in the file under one named for the file, placed as the file places them, with the file's lights. Each
@@ -594,7 +601,9 @@ under it when the file is read, and their pictures come in after.
 
 **A model that moves.** A part bent by joints is given a `Skin`, its joints the model's own nodes under the entity for
 the whole; a file with clips gives that entity an `Animator`, playing the first of them while the scene plays. Its
-`clip` is any of the file's by name (`#2` by number); another is faded into. A graph draws a skinned part with a shader
+`clip` is any of the file's by name (`#2` by number); another is faded into. It can be another file's too: a model that
+is open in the Assets panel lists its clips and its skeletons, and a clip dropped on the entity, or on anything under
+it, is what its Animator plays — `@walk.fbx#clip:0`, moving the nodes that are called what that file's are. A graph draws a skinned part with a shader
 that reads its joints — see [Skinned meshes, and clips](kgraph.md#skinned-meshes-and-clips).
 
 **Before it is put in the scene, it is asked about.** Whichever way it is put there — *Import into the

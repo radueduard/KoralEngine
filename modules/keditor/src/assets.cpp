@@ -8,6 +8,8 @@
 #include <kasset/import.h>
 #include <kasset/cache.h>
 #include <kasset/manifest.h>
+#include <kasset/meta.h>
+#include <kasset/packed.h>
 #include <kasset/parameters.h>
 #include "shader_icons.h"
 #include <algorithm>
@@ -105,8 +107,8 @@ namespace keditor
             std::ranges::transform(text, text.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
             return text;
         };
-        static const std::set<std::string> pictures { ".png", ".jpg", ".jpeg", ".hdr", ".tga", ".bmp", ".exr", ".dds", ".ktx", ".ktx2" };
-        static const std::set<std::string> models { ".gltf", ".glb", ".obj", ".fbx", ".dae", ".ply" };
+        static const std::set<std::string, std::less<>> pictures(kasset::PictureEndings().begin(), kasset::PictureEndings().end());
+        static const std::set<std::string, std::less<>> models(kasset::ModelEndings().begin(), kasset::ModelEndings().end());
         kgraph::Runtime& runtime = Doc().Runtime();
         std::vector<Asset> assets;
         std::set<std::string> listed;
@@ -116,8 +118,14 @@ namespace keditor
         _assetsHeld.clear();
         const auto where = [&](const std::string_view id) {
             const auto mesh = id.rfind('#');
-            const std::filesystem::path named(id.substr(1, mesh == std::string_view::npos ? std::string_view::npos : mesh - 1));
-            return named.is_absolute() || runtime.AssetDirectory().empty() ? named : runtime.AssetDirectory() / named;
+            return runtime.AssetFile(id.substr(0, mesh));
+        };
+        // A picture packed in a model is of it, as a mesh is: listed under it, by its name there.
+        const auto packedIn = [&](Asset& asset) {
+            const auto packed = kasset::PackedIn(runtime.AssetDirectory() / asset.id.substr(1));
+            if (!packed) return;
+            asset.parent = asset.group = asset.id.substr(0, asset.id.rfind('/'));
+            asset.label = packed->name;
         };
         for (const auto& id : runtime.Assets()) {
             const auto held = runtime.ResourceOf(id);
@@ -130,7 +138,7 @@ namespace keditor
             if (asset.kind == Asset::Kind::eMesh) {
                 asset.group = asset.file.filename().string();
                 if (!held->label.empty()) asset.label = held->label;
-            }
+            } else packedIn(asset);
             asset.pending = held->pending;
             asset.loaded = true;
             _assetsHeld.emplace_back(id, held);
@@ -265,16 +273,17 @@ namespace keditor
         for (std::size_t i = 0; i < assets.size(); ++i)
             if (assets[i].kind == Asset::Kind::eModel) models_[assets[i].id] = i;
         for (std::size_t i = 0, count = assets.size(); i < count; ++i) {
-            if (assets[i].kind != Asset::Kind::eMesh || assets[i].builtIn) continue;     // a default mesh is of no model
-            const std::string parent = assets[i].id.substr(0, assets[i].id.rfind('#'));
+            const bool packed = assets[i].kind == Asset::Kind::eTexture && !assets[i].parent.empty();
+            if ((assets[i].kind != Asset::Kind::eMesh && !packed) || assets[i].builtIn) continue;     // a default mesh is of no model
+            const std::string parent = packed ? assets[i].parent : assets[i].id.substr(0, assets[i].id.rfind('#'));
             assets[i].parent = parent;
             const auto [at, fresh] = models_.try_emplace(parent, assets.size());
             if (fresh) {
                 Asset model;
                 model.kind = Asset::Kind::eModel;
                 model.id = parent;
-                model.file = assets[i].file;
-                model.label = assets[i].file.filename().string();
+                model.file = where(parent);
+                model.label = model.file.filename().string();
                 assets.push_back(std::move(model));
             }
             assets[at->second].loaded = true;
@@ -284,7 +293,8 @@ namespace keditor
         // else, a folder named for the last two it is in, under the one for everything outside.
         for (auto& asset : assets) {
             if (asset.builtIn) continue;            // in the folder it was given
-            const std::filesystem::path in = asset.file.parent_path();
+            const bool packed = asset.kind == Asset::Kind::eTexture && !asset.parent.empty();
+            const std::filesystem::path in = (packed ? where(asset.parent) : asset.file).parent_path();
             const auto relative = _hasProject ? in.lexically_relative(_project.directory) : std::filesystem::path("..");
             // A module's, under the one for the modules: in a folder of its name, as its own folders are.
             const auto module = std::ranges::find_if(Doc().Modules(), [&](const std::filesystem::path& folder) {
@@ -301,7 +311,7 @@ namespace keditor
                 if (in.has_filename()) asset.folder += "/" + in.filename().string();
             }
             // In a folder, a thing is called what its file is.
-            if (asset.kind == Asset::Kind::eTexture || (asset.kind == Asset::Kind::eModel && !asset.file.empty())) asset.label = asset.file.filename().string();
+            if ((asset.kind == Asset::Kind::eTexture && !packed) || (asset.kind == Asset::Kind::eModel && !asset.file.empty())) asset.label = asset.file.filename().string();
         }
         // A model's materials — each an asset its things follow — shown beside its meshes, in its folder: of every model
         // the scene has (read), and of every asset an entity follows, whether it was imported now or the scene opened.
@@ -332,6 +342,20 @@ namespace keditor
                     };
                     for (std::size_t i = 0; i < read->lights.size(); ++i) part(Asset::Kind::eLight, "light", i, read->lights[i].name);
                     for (std::size_t i = 0; i < read->cameras.size(); ++i) part(Asset::Kind::eCamera, "camera", i, read->cameras[i].name);
+                    for (std::size_t i = 0; i < read->animations.size(); ++i) part(Asset::Kind::eClip, "clip", i, read->animations[i].name);
+                    for (std::size_t i = 0; i < read->skeletons.size(); ++i) part(Asset::Kind::eSkeleton, "skeleton", i, read->skeletons[i].name);
+                    // And the pictures packed in it that nothing in the scene has.
+                    for (const auto& name : read->pictures) {
+                        Asset asset;
+                        asset.kind = Asset::Kind::eTexture;
+                        asset.id = of.id + "/" + name;
+                        if (!listed.insert(asset.id).second) continue;
+                        asset.label = name;
+                        asset.parent = asset.group = of.id;
+                        asset.folder = of.folder;
+                        asset.file = runtime.AssetFile(asset.id);
+                        assets.push_back(std::move(asset));
+                    }
                 }
             for (const auto& id : doc.MaterialAssetIds()) {
                 // The editor's own are listed by their kind; a project's file with its folder.
@@ -585,8 +609,8 @@ namespace keditor
         if (!_hasProject) { Say("A picture or a model is brought into a project, as one of its assets: File, New project.", true); return {}; }
         std::string ending = file.extension().string();
         std::ranges::transform(ending, ending.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        static const std::set<std::string> pictures { ".png", ".jpg", ".jpeg", ".hdr", ".tga", ".bmp", ".exr", ".dds", ".ktx", ".ktx2" };
-        static const std::set<std::string> models { ".gltf", ".glb", ".obj", ".fbx", ".dae", ".ply" };
+        static const std::set<std::string, std::less<>> pictures(kasset::PictureEndings().begin(), kasset::PictureEndings().end());
+        static const std::set<std::string, std::less<>> models(kasset::ModelEndings().begin(), kasset::ModelEndings().end());
         const bool model = models.contains(ending);
         if (!model && !pictures.contains(ending)) { Say(std::format("{} is no picture or model the project can have.", file.filename().string()), true); return {}; }
         std::error_code failed;
@@ -602,7 +626,13 @@ namespace keditor
             else {
                 // A model with what it names beside it: copied as they are placed, or it would not be read.
                 std::vector<std::filesystem::path> copied { file.filename() };
-                if (model) for (auto& beside : kasset::NamedBeside(file)) copied.push_back(std::move(beside));
+                if (model) {
+                    for (auto& beside : kasset::NamedBeside(file)) copied.push_back(std::move(beside));
+                    // Of a format whose files are not looked through for names, the pictures its materials are read to have.
+                    static const std::set<std::string, std::less<>> looked { ".gltf", ".glb", ".vrm", ".obj", ".fbx", ".bvh", ".stl", ".ply", ".usda", ".usdz" };
+                    if (!looked.contains(ending))
+                        for (auto& picture : kasset::PicturesBeside(file)) if (!std::ranges::contains(copied, picture)) copied.push_back(std::move(picture));
+                }
                 std::size_t missing = 0;
                 for (const auto& one : copied) {
                     const std::filesystem::path from = file.parent_path() / one, to = folder / one;
@@ -855,14 +885,14 @@ namespace keditor
         if (!held) return {};
         // By what it looks like: its kind, its values, the pictures they name and what shades them. Another of any of
         // these is another picture; materials that look alike share one.
-        kasset::Key key("material thumbnail@3");
+        kasset::Key key("material thumbnail@4");
         key.Add(shown->kind.name);
         for (const auto& [field, value] : shown->values) {
             key.Add(std::format("{}={}", field, value.ToJson()));
-            if (const std::string* name = value.String(); name && name->starts_with('@')) (void)key.AddFile(Doc().Runtime().AssetDirectory() / name->substr(1));
+            if (const std::string* name = value.String(); name && name->starts_with('@')) (void)key.AddFile(Doc().Runtime().AssetFile(*name));
         }
         const std::filesystem::path package = kscript::PackageDirectory() / "shaders";
-        for (const char* file : { "koral_shading.slang", "koral_material_preview.slang" }) (void)key.AddFile(package / file);
+        for (const char* file : { "koral_shading.slang", "koral_shadings.slang", "koral_brdf.slang", "koral_material_preview.slang" }) (void)key.AddFile(package / file);
         if (const auto own = package / (shown->kind.name + "Shading.slang"); !key.AddFile(own)) (void)key.AddFile(ShadingModuleOf(shown->kind.name));
         const std::string name = "material " + key.Text();
         Thumbnails& thumbnails = ThumbnailsHere();

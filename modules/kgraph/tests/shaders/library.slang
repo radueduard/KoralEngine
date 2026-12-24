@@ -9,6 +9,8 @@ import koral_encoding;
 import koral_sampling;
 import koral_bounds;
 import koral_depth;
+import koral_shading;
+import koral_shadings;
 
 RWStructuredBuffer<float4> results;
 
@@ -173,5 +175,71 @@ void computeMain()
         const KoralRay ray = KoralRayThrough(float2(0.0), inverseLens);
         Check(ray.direction.z, -1.0, 1e-5);
         Check(ray.length, 99.9, 0.05);
+    }
+
+    // ---- koral_shading ---------------------------------------------------------------------------------------------
+    {
+        KoralSurface surface;
+        surface.position = 0.0;
+        surface.normal = float3(0, 0, 1);
+        surface.tangent = float3(1, 0, 0);
+        surface.bitangent = float3(0, 1, 0);
+        surface.uv = float2(0.25, 0.75);
+        // Laid on as it is, it is as it was: the identity.
+        const KoralSurface same = KoralLaidOn(surface, 0.0, 1.0, 0.0, 0, 0);
+        Check(distance(same.uv, surface.uv) + distance(same.tangent, surface.tangent) + distance(same.bitangent, surface.bitangent), 0.0, 1e-6);
+        // Scaled, turned a quarter, moved: as KHR_texture_transform's matrix has it.
+        const float quarter = 1.5707963;
+        const KoralSurface laid = KoralLaidOn(surface, float2(0.5, 0.125), float2(2, 4), quarter, 0, 0);
+        Check(laid.uv.x, 0.75 * 4.0 + 0.5, 1e-5);
+        Check(laid.uv.y, -0.25 * 2.0 + 0.125, 1e-5);
+        Check(dot(laid.tangent, surface.bitangent), 1.0, 1e-5);         // the picture's right goes up the surface now
+        Check(dot(laid.bitangent, surface.tangent), -1.0, 1e-5);
+        // Past the edge: seen in a mirror, its right the other way; held at the last texel.
+        const KoralSurface past = KoralLaidOn(surface, float2(1.0, 1.0), 1.0, 0.0, 1, 2);
+        Check(past.uv.x, 0.75, 1e-5);
+        Check(past.tangent.x, -1.0, 1e-5);
+        Check(past.uv.y, 1.0, 1e-3);
+        Check(KoralLaidOn(surface, float2(2.0, 0.0), 1.0, 0.0, 1, 0).uv.x, 0.25, 1e-5);    // a mirror's mirror
+        // A normal map at no strength is the surface's own normal.
+        Check(KoralMappedNormal(surface, float3(0.9, 0.2, 0.8), 0.0).z, 1.0, 1e-6);
+        Check(distance(KoralMappedNormal(surface, float3(0.9, 0.2, 0.8), 1.0), KoralMappedNormal(surface, float3(0.9, 0.2, 0.8))), 0.0, 1e-6);
+    }
+
+    // ---- koral_shadings --------------------------------------------------------------------------------------------
+    Check(KoralDielectricOf(1.5), 0.04, 1e-6);
+    {
+        KoralPbr plain;         // what a shader that knows nothing of a coat makes
+        plain.normal = float3(0, 0, 1);
+        plain.baseColor = float3(0.8, 0.4, 0.2);
+        plain.metallic = 0.0;
+        plain.roughness = 0.5;
+        plain.occlusion = 1.0;
+        plain.emission = 0.0;
+        plain.opacity = 1.0;
+        Check(plain.clearcoat, 0.0, 0.0);
+        Check(plain.dielectric, 0.04, 1e-6);
+        const float3 toEye = normalize(float3(0.3, 0, 1)), toLight = normalize(float3(-0.3, 0, 1));
+        const float3 bare = plain.Reflected(toEye, toLight, 1.0);
+        KoralPbr coated = plain;
+        coated.clearcoat = 1.0;
+        coated.clearcoatRoughness = 0.1;
+        const float3 shiny = coated.Reflected(toEye, toLight, 1.0);
+        Check(float(all(shiny > bare)), 1.0, 0.0);              // where the coat mirrors the light, brighter
+        const float3 aside = normalize(float3(0.9, 0, 0.4));
+        Check(float(all(coated.Reflected(toEye, aside, 1.0) < plain.Reflected(toEye, aside, 1.0))), 1.0, 0.0);     // and elsewhere a little darker under it
+        // All the light sent back of a white surface lit from everywhere: not more than came, coat or none.
+        plain.baseColor = 1.0;
+        coated.baseColor = 1.0;
+        float without = 0.0, with = 0.0;
+        for (uint i = 0; i < 4096; ++i) {
+            const float2 r = float2(KoralHalton(i + 1, 2), KoralHalton(i + 1, 3));
+            const float phi = 6.2831853 * r.x, z = r.y;         // evenly over the half of the sphere above it
+            const float3 way = float3(sqrt(1.0 - z * z) * cos(phi), sqrt(1.0 - z * z) * sin(phi), z);
+            without += plain.Reflected(toEye, way, 1.0).x;
+            with += coated.Reflected(toEye, way, 1.0).x;
+        }
+        Check(float(without * 6.2831853 / 4096.0 < 1.1), 1.0, 0.0);
+        Check(float(with * 6.2831853 / 4096.0 < 1.1), 1.0, 0.0);
     }
 }

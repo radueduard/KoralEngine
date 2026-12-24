@@ -15,7 +15,22 @@ namespace kgraph
             if (name.size() >= 6 && name.starts_with("/mnt/") && std::isalpha(static_cast<unsigned char>(name[5])) && (name.size() == 6 || name[6] == '/'))
                 path = std::format("{}:/{}", static_cast<char>(std::toupper(static_cast<unsigned char>(name[5]))), name.substr(std::min<std::size_t>(name.size(), 7)));
 #endif
-            return path.is_absolute() || directory.empty() ? path : directory / path;
+            const std::filesystem::path whole = path.is_absolute() || directory.empty() ? path : directory / path;
+            // A picture packed in a model is where it was unpacked to.
+            if (const auto packed = kasset::PackedIn(whole)) return kasset::PackedPath(PackedCache(directory), *packed);
+            return whole;
+        }
+
+    auto Runtime::Impl::PackedCache(const std::filesystem::path& assetDirectory) -> kasset::Cache
+    {
+            auto cache = CacheBeside(assetDirectory);
+            return cache ? std::move(*cache) : kasset::PackedWithoutProject();
+        }
+
+    auto Runtime::Impl::Unpack(const std::string_view id, const std::filesystem::path& directory) -> void
+    {
+            const std::filesystem::path path(id.starts_with('@') ? id.substr(1) : id);
+            (void)kasset::Unpacked(path.is_absolute() || directory.empty() ? path : directory / path, PackedCache(directory));
         }
 
     auto Runtime::Impl::AssetFile(const std::string_view name) const -> std::filesystem::path
@@ -88,7 +103,9 @@ namespace kgraph
     {
             const auto named = [&](const std::filesystem::path& path, const int mesh) { return AssetName(path, assetDirectory, mesh); };
             const auto cache = CacheBeside(assetDirectory);
-            auto artifact = kasset::ImportModel(file, import, cache ? &*cache : nullptr);
+            // Without a project there is nowhere to keep the model, but its pictures are files still.
+            const kasset::Cache packed = PackedCache(assetDirectory);
+            auto artifact = cache ? kasset::ImportModel(file, import, &*cache) : kasset::ReadModel(file, import, &packed);
             if (!artifact) return std::nullopt;
             ReadModel read;
             read.model = std::make_shared<Model>(std::move(artifact->model));
@@ -146,6 +163,14 @@ namespace kgraph
     auto Runtime::Impl::ReadPicture(Impl* self, std::shared_ptr<std::atomic<bool>> alive, std::string id, std::filesystem::path file, Held standIn,
                                            const TextureFormat format) -> kor::Task<void>
     {
+            // Packed in a model that has not been read since the cache was last there: unpacked first.
+            if (std::error_code gone; !std::filesystem::exists(file, gone)) {
+                const std::filesystem::path directory = self->Assets();
+                co_await kor::Context::SwitchToBackgroundThread();
+                Unpack(id, directory);
+                co_await kor::Context::SwitchToMainThread();
+                if (!*alive) co_return;
+            }
             kor::Resource<kor::Image> image = co_await kimg::LoadImageAsync(file, true);
             co_await kor::Context::SwitchToMainThread();
             if (!*alive) co_return;
@@ -246,9 +271,17 @@ namespace kgraph
             reading.push_back(ReadPicture(this, alive, id, AssetFile(id.substr(1)), standIn));
         }
 
+    auto Runtime::Impl::UnpackFor(const cook::Recipe& recipe, const std::filesystem::path& directory) -> void
+    {
+            if (!recipe.pack) { Unpack(recipe.id, directory); return; }
+            for (const auto& channel : recipe.pack->channels) if (!channel.from.empty()) Unpack(channel.from, directory);
+        }
+
     auto Runtime::Impl::ReadPack(Impl* self, std::shared_ptr<std::atomic<bool>> alive, cook::Recipe recipe, cook::FileOf fileOf, Held standIn) -> kor::Task<void>
     {
+            const std::filesystem::path directory = self->Assets();
             co_await kor::Context::SwitchToBackgroundThread();
+            UnpackFor(recipe, directory);
             auto pixels = cook::Pixels(recipe, fileOf);
             co_await kor::Context::SwitchToMainThread();
             if (!*alive) co_return;
@@ -295,7 +328,9 @@ namespace kgraph
                 self->cooking.current = recipe.id;
                 const std::filesystem::path cache = self->TextureCache();
                 const cook::FileOf fileOf = self->FileOf();
+                const std::filesystem::path directory = self->Assets();
                 co_await kor::Context::SwitchToBackgroundThread();
+                UnpackFor(recipe, directory);
                 auto cooked = cook::Cook(cache, recipe, fileOf);
                 co_await kor::Context::SwitchToMainThread();
                 if (!*alive) co_return;
@@ -349,12 +384,14 @@ namespace kgraph
                 if (stamp.model.empty()) pictures.insert(path);
                 else models_.insert(stamp.model);
             }
+            std::vector<std::pair<std::string, Held>> again;
             for (const auto& key : models_) {
+                // The pictures packed in it are others now, of the same names.
+                const std::string within = AssetId(key, -1) + "/";
+                for (const auto& [id, held] : assets) if (held && id.starts_with(within)) again.emplace_back(id, held);
                 if (readingModels.contains(key)) { rereadModels.insert(key); continue; }
                 if (models.erase(key)) WantModel(key);
             }
-            if (pictures.empty()) return;
-            std::vector<std::pair<std::string, Held>> again;
             for (const auto& [id, held] : assets)
                 if (held && id.starts_with('@') && !id.contains('#') && pictures.contains(AssetFile(id.substr(1)).lexically_normal().generic_string())) again.emplace_back(id, held);
             for (const auto& [id, held] : again) StartPicture(id, held);

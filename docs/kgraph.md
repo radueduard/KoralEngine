@@ -1432,11 +1432,14 @@ skins and clips are read with it (`kasset::Model::skins`, `animations`), and two
 | Component | Fields | What it does |
 |---|---|---|
 | `Skin` | `model` (`@fox.gltf`), `skin` (its number in the file), `root` (the entity for the whole) | On a drawn part whose mesh is bent by joints. Its joints are the model's nodes, found under `root` by name as they were made. |
-| `Animator` | `model`, `clip` (by name, `#2` by number, empty for the first), `time`, `speed` (1), `fade` (0.2 s), `loop` (true), `paused`, `length` (written: the clip's) | On the entity for the whole: plays the clip on the nodes under it — each node's position, turn and scale, as the clip keys them. Another clip set starts from its beginning, faded into over `fade` seconds. |
+| `Animator` | `model`, `clip` (by name, `#2` by number, empty for the first; of another file, `@walk.fbx#Walk`, `@walk.fbx#clip:0`, or `@walk.fbx` for its first), `time`, `speed` (1), `fade` (0.2 s), `loop` (true), `paused`, `length` (written: the clip's) | On the entity for the whole: plays the clip on the nodes under it — each node's position, turn and scale, as the clip keys them. Another clip set starts from its beginning, faded into over `fade` seconds. |
 
 Every Animator is moved on each frame the scene plays, after the scripts' updates and before their late updates
 (`Document::Animate`, `kgraph::Animate`): a script chooses the clip, and one that runs late sees this frame's pose — a
-hand where it is now. A model whose file has clips is given an Animator playing the first; the editor does not play it.
+hand where it is now. Between two keys a channel is held, straight, or on the curve its file gives (glTF's STEP, LINEAR
+and CUBICSPLINE). A clip of another file moves the nodes of this model that are called what its own are, and no others;
+until that file is read, what was playing goes on. Both skeletons have to be posed alike when nothing moves them: a clip
+is not fitted from one body to another. A model whose file has clips is given an Animator playing the first; the editor does not play it.
 
 A skinned mesh is drawn bent by a shader that reads its joints. The runtime works them out once a frame, for every
 entity with a Skin: each joint's entity where it is in the world, after its inverse bind, in the skinned entity's own

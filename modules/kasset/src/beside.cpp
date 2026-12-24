@@ -13,7 +13,7 @@
 
 namespace kasset
 {
-    std::vector<std::filesystem::path> NamedBeside(const std::filesystem::path& model)
+    static std::vector<std::filesystem::path> NamedFrom(const std::filesystem::path& model, const std::vector<std::filesystem::path>& within)
     {
         std::vector<std::filesystem::path> named;
         const auto keep = [&](std::string uri) {
@@ -65,6 +65,24 @@ namespace kasset
                     open = text.find('"', close + 1);
                 }
             }
+        } else if (ending == ".usda" || (ending == ".usd" && std::string_view(text).starts_with("#usda"))) {
+            // What it names between two @: its pictures, and the files it is put together of, with what those name.
+            for (auto open = text.find('@'); open != std::string::npos;) {
+                const bool three = std::string_view(text).substr(open).starts_with("@@@");       // one whose own name has an @
+                const std::size_t start = open + (three ? 3 : 1);
+                const auto close = text.find(three ? "@@@" : "@", start);
+                if (close == std::string::npos) break;
+                keep(text.substr(start, close - start));
+                open = text.find('@', close + (three ? 3 : 1));
+            }
+            for (std::size_t i = 0; i < named.size() && named.size() < 4096; ++i) {
+                const std::filesystem::path file = named[i];
+                std::string kind = file.extension().string();
+                std::ranges::transform(kind, kind.begin(), [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if ((kind != ".usda" && kind != ".usd") || model.parent_path() / file == model || std::ranges::contains(within, file)) continue;
+                for (const auto& further : NamedFrom(model.parent_path() / file, [&] { auto deeper = within; deeper.push_back(file); return deeper; }()))
+                    keep((file.parent_path() / further).generic_string());
+            }
         } else if (ending == ".obj") {
             // Its materials, and the pictures they name.
             std::istringstream lines(text);
@@ -86,4 +104,6 @@ namespace kasset
         }
         return named;
     }
+
+    std::vector<std::filesystem::path> NamedBeside(const std::filesystem::path& model) { return NamedFrom(model, {}); }
 }

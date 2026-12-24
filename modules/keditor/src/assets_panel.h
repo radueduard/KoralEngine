@@ -143,6 +143,7 @@ namespace keditor
             }
             const char* icon = asset.kind == Session::Asset::Kind::eModel ? "category" : asset.kind == Session::Asset::Kind::eMesh ? "view_in_ar"
                              : asset.kind == Session::Asset::Kind::eLight ? "lightbulb" : asset.kind == Session::Asset::Kind::eCamera ? "videocam"
+                             : asset.kind == Session::Asset::Kind::eClip ? "animation" : asset.kind == Session::Asset::Kind::eSkeleton ? "accessibility_new"
                              : asset.kind == Session::Asset::Kind::eGenerator ? "auto_awesome" : asset.kind == Session::Asset::Kind::eFunction ? "functions"
                              : asset.kind == Session::Asset::Kind::eMaterial ? "palette"
                              : asset.kind == Session::Asset::Kind::eTexture ? "image"
@@ -422,7 +423,9 @@ namespace keditor
                 const auto part = [&](const Kind kind) { return [&, kind](const Session::Asset& asset) { return asset.kind == kind && asset.parent == model; }; };
                 section("Meshes", part(Kind::eMesh));
                 section("Materials", part(Kind::eMaterial));
-                section("Textures", [&](const Session::Asset& asset) { return asset.kind == Kind::eTexture && pictures_.contains(asset.id); });
+                section("Textures", [&](const Session::Asset& asset) { return asset.kind == Kind::eTexture && (asset.parent == model || pictures_.contains(asset.id)); });
+                section("Clips", part(Kind::eClip));
+                section("Skeletons", part(Kind::eSkeleton));
                 section("Lights", part(Kind::eLight));
                 section("Cameras", part(Kind::eCamera));
             } else {

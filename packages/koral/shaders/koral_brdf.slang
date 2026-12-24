@@ -47,6 +47,13 @@ public float3 KoralReflectanceAtNormal(float3 baseColor, float metallic, float d
     return lerp(float3(dielectric), baseColor, metallic);
 }
 
+/** What of the light a clear thing of index of refraction @p ior mirrors square on: 0.04 of 1.5, glass's and most plastics'. */
+public float KoralDielectricOf(float ior)
+{
+    const float r = (ior - 1.0) / (ior + 1.0);
+    return r * r;
+}
+
 // ---- the parts of a lobe -------------------------------------------------------------------------------------------
 
 /** How many of a rough surface's facets face the halfway: Trowbridge and Reitz's (GGX), of alpha (roughness squared). */

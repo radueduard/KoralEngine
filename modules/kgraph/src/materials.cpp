@@ -107,6 +107,11 @@ namespace kgraph
             v.emplace_back("baseColorMap", picture(material.albedoMap));
             v.emplace_back("metallicRoughnessMap", picture(material.roughnessMap));
             v.emplace_back("occlusionMap", picture(material.occlusionMap));
+            v.emplace_back("occlusionStrength", Value(material.occlusionStrength));
+            v.emplace_back("ior", Value(material.ior));
+            v.emplace_back("clearcoat", Value(material.clearcoat));
+            v.emplace_back("clearcoatRoughness", Value(material.clearcoatRoughness));
+            v.emplace_back("transmission", Value(material.transmission));
         } else {
             v.emplace_back("diffuse", picked(material.diffuse, 4));
             v.emplace_back("specular", picked(material.specular, 3));
@@ -122,6 +127,12 @@ namespace kgraph
         v.emplace_back("alphaMode", Value(material.blended ? 2 : material.alphaCutoff > 0.f ? 1 : 0));
         v.emplace_back("alphaCutoff", Value(material.alphaCutoff > 0.f ? material.alphaCutoff : 0.5f));
         v.emplace_back("doubleSided", Value(material.doubleSided));
+        v.emplace_back("normalScale", Value(material.normalScale));
+        v.emplace_back("uvOffset", Value(Value::List { material.uvOffset[0], material.uvOffset[1] }));
+        v.emplace_back("uvScale", Value(Value::List { material.uvScale[0], material.uvScale[1] }));
+        v.emplace_back("uvRotation", Value(material.uvRotation));
+        v.emplace_back("wrapU", Value(static_cast<int>(material.wrapU)));
+        v.emplace_back("wrapV", Value(static_cast<int>(material.wrapV)));
         return out;
     }
 

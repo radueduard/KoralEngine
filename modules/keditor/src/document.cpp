@@ -525,7 +525,7 @@ namespace keditor
         if (!reference || reference->part) return;
         // Each part by its name in the file: one the file now has elsewhere among its meshes is the same part, and what
         // held it is led to where it is now.
-        std::map<int, int> meshes, materials;
+        std::map<int, int> meshes, materials, clips, unheld;
         const auto record = [&](const kasset::Kind kind, const std::vector<std::string>& names, std::map<int, int>& moved) {
             std::map<kasset::Id, int> was;
             for (const kasset::Part& part : _assets->Find(reference->asset)->meta.parts)
@@ -542,24 +542,37 @@ namespace keditor
         for (const auto& material : model.materials) names.push_back(material.name);
         record(kasset::Kind::eMesh, model.meshNames, meshes);
         record(kasset::Kind::eMaterial, names, materials);
-        if (meshes.empty() && materials.empty()) return;
+        const auto called = [](const auto& parts) {
+            std::vector<std::string> list;
+            for (const auto& part : parts) list.push_back(part.name);
+            return list;
+        };
+        if (!model.animations.empty()) record(kasset::Kind::eClip, called(model.animations), clips);
+        if (!model.skeletons.empty()) record(kasset::Kind::eSkeleton, called(model.skeletons), unheld);
+        if (!model.pictures.empty()) record(kasset::Kind::eTexture, model.pictures, unheld);
+        if (meshes.empty() && materials.empty() && clips.empty()) return;
         // What holds them — an entity's Mesh, the material it follows — named by where they were: named again.
         const auto moved = [&](const std::string& id) -> std::optional<std::string> {
             if (!id.starts_with(named + "#")) return std::nullopt;
             std::string_view rest = std::string_view(id).substr(named.size() + 1);
-            const bool material = rest.starts_with("material:");
-            if (material) rest.remove_prefix(9);
-            const auto& map = material ? materials : meshes;
+            const bool material = rest.starts_with("material:"), clip = rest.starts_with("clip:");
+            if (const auto word = rest.find(':'); word != std::string_view::npos) rest.remove_prefix(word + 1);
+            const auto& map = material ? materials : clip ? clips : meshes;
             const auto at = map.find(std::atoi(std::string(rest).c_str()));
             if (at == map.end()) return std::nullopt;
-            return std::format("{}#{}{}", named, material ? "material:" : "", at->second);
+            return std::format("{}#{}{}", named, material ? "material:" : clip ? "clip:" : "", at->second);
         };
-        const kecs::ComponentId mesh = _world.Find("Mesh");
+        const kecs::ComponentId mesh = _world.Find("Mesh"), animator = _world.Find("Animator");
         for (const kecs::Entity entity : _world.All()) {
             if (mesh != kecs::NoComponent && _world.Has(entity, mesh)) {
                 const kgraph::Value held = Field(entity, "Mesh", "mesh");    // (kept: what String gives is of it)
                 if (const std::string* id = held.String())
                     if (const auto now = moved(*id)) SetField(entity, "Mesh", "mesh", kgraph::Value(*now));
+            }
+            if (animator != kecs::NoComponent && _world.Has(entity, animator)) {
+                const kgraph::Value held = Field(entity, "Animator", "clip");
+                if (const std::string* id = held.String())
+                    if (const auto now = moved(*id)) SetField(entity, "Animator", "clip", kgraph::Value(*now));
             }
             std::vector<std::string> lines = LinkLines(entity, false);
             bool changed = false;
