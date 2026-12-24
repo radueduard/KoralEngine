@@ -585,6 +585,8 @@ namespace keditor
         [[nodiscard]] std::string EntityKind(kecs::Entity entity);
         /** @brief The pipeline node each generated component is of: `forward` for the component `forward`. By component name. */
         [[nodiscard]] std::map<std::string, std::string> PipelineComponents();
+        /// What an entity is drawn by having, and by which pipelines: a pipeline's own component, and the materials one reads.
+        [[nodiscard]] std::map<std::string, std::set<std::string>> DrawnBy();
         /** @brief The passes' nodes that run for @p entity: each Draw or Dispatch whose pipeline's component it has, switched on. */
         [[nodiscard]] std::vector<std::string> RunsFor(kecs::Entity entity);
         /** @brief Whether anything draws @p entity or what is under it: there is something to show and to hide. */

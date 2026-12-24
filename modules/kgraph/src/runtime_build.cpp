@@ -1729,8 +1729,11 @@ namespace kgraph
                 KoralResource* const handle = inputs.at("pipeline").resource->handle;
                 const auto compute = rays ? kor::ResourceRef<const kor::ComputePipeline>() : kor::ResourceRef<const kor::ComputePipeline>(kor::capi::ComputePipelineOf(handle));
                 const auto tracing = rays ? kor::ResourceRef<const kor::RayTracingPipeline>(kor::capi::RayTracingPipelineOf(handle)) : kor::ResourceRef<const kor::RayTracingPipeline>();
-                plan->record = [compute, tracing, rays, indirectBuffer, indirectOffset, info = *info, run](kor::CommandBuffer& cb, const PassContext& context) {
+                plan->record = [compute, tracing, rays, indirectBuffer, indirectOffset, info = *info, run, ahead = std::make_shared<DispatchesAhead>()](kor::CommandBuffer& cb, const PassContext& context) {
                     if (run->items.empty()) return;
+                    // Most dispatch the same every frame, with other constants: compiled once, and appended.
+                    if (!rays && !indirectBuffer.Get() && context.scenes.empty()
+                        && ahead->Append(cb, compute, info->hasSet ? kor::ResourceRef<const kor::DescriptorSet>(info->set) : kor::ResourceRef<const kor::DescriptorSet> {}, run->items, run->pushed, info->pushSize, info->pushFirst)) return;
                     if (rays) cb.BindRayTracingPipeline(tracing);
                     else cb.BindComputePipeline(compute);
                     context.SeesScenes(cb);

@@ -2773,7 +2773,9 @@ TEST_F(EditorTest, AModelPutInTheSceneFollowsItsFile) {
         return count;
     };
     const auto settle = [&](const std::function<bool()>& done) {
-        for (int i = 0; i < 500 && !done(); ++i) { Frame(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+        // By time, not by frames: a busy machine reads the file later, and draws as many frames meanwhile.
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (!done() && std::chrono::steady_clock::now() < until) { Frame(); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
         for (int i = 0; i < 3; ++i) Frame();
     };
     const kecs::Entity first = Doc().ImportModel(models / "kit.obj");

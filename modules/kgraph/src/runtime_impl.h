@@ -37,6 +37,7 @@
 #include <core/builderDescriptions.h>
 #include <interop/capiInterop.h>
 #include <commands/commandBuffer.h>
+#include <commands/compiled.h>
 #include <descriptors/descriptorSet.h>
 #include <frame/frameGraph.h>
 #include <resources/framebuffer.h>
@@ -756,6 +757,72 @@ namespace kgraph
             std::vector<std::pair<const void*, std::uint64_t>> namedSeen;  // the buffers of instances its pictures and storages were last gathered from, and when
             bool changed = true;                        // members changed since the frame graph was last told
             PassReport report;
+        };
+
+        /**
+         * A pass's dispatches compiled ahead, for as long as they are the same: the same sets and the same groups, with what
+         * is pushed free to change. A pass whose dispatches change each frame is never compiled, only recorded.
+         */
+        class DispatchesAhead {
+        public:
+            /// Appends @p items to @p cb if they are what was compiled, or were what was recorded last time too. False: record them.
+            bool Append(kor::CommandBuffer& cb, const kor::ResourceRef<const kor::ComputePipeline>& pipeline, const kor::ResourceRef<const kor::DescriptorSet>& shared,
+                        const std::vector<Item>& items, const std::vector<std::byte>& pushed, const std::size_t pushSize, const kor::u32 pushFirst)
+            {
+                const std::scoped_lock lock(_mutex);    // a pass of the fixed step is recorded once for each, maybe at the same time
+                if (!Same(shared, items)) {
+                    _program = {};
+                    _made = _refused = false;
+                    _shared = StateOf(shared);
+                    _of.clear();
+                    for (const Item& item : items) _of.push_back({ StateOf(item.set), item.groups[0], item.groups[1], item.groups[2] });
+                    return false;
+                }
+                if (_refused) return false;
+                const auto constants = [&](const Item& item) { return std::span(pushed).subspan(item.push, pushSize); };
+                if (!_made) {
+                    _made = true;
+                    _pushed.clear();
+                    auto program = kor::cmd::Program<kor::cmd::Outside, kor::cmd::Outside>();
+                    for (const Item& item : items) {
+                        auto one = kor::cmd::Do().BindComputePipeline(pipeline);
+                        if (shared.Get()) one = one.BindDescriptorSet(0, shared);
+                        if (item.set.Get()) one = one.BindDescriptorSet(1, item.set);
+                        if (pushSize) one = one.PushConstantBytes(_pushed.emplace_back(constants(item)), pushFirst);
+                        program = program >> one.Dispatch(item.groups[0], item.groups[1], item.groups[2]) >> kor::cmd::Do();
+                    }
+                    _program = kor::cmd::Compile(program);
+                    if (!_program.Ahead()) { _refused = true; _program = {}; return false; }
+                }
+                else if (pushSize) for (std::size_t i = 0; i < items.size(); ++i) _pushed[i].Set(constants(items[i]));
+                cb.Append(_program);
+                return true;
+            }
+
+        private:
+            // By what holds each, which no other resource is while it is remembered here, whatever address it is given.
+            using State = std::weak_ptr<const void>;
+            struct Of { State set; kor::u32 x, y, z; };
+            template<typename T> static State StateOf(const kor::ResourceRef<T>& ref) { return ref.State(); }
+            /// Whether @p now is what @p was is of. One that nothing holds is never known to be.
+            template<typename T> static bool Are(const State& was, const kor::ResourceRef<T>& now)
+            {
+                const auto state = now.State();
+                return state ? !was.owner_before(state) && !state.owner_before(was) : !now.Get() && !was.owner_before(State {}) && !State {}.owner_before(was);
+            }
+            [[nodiscard]] bool Same(const kor::ResourceRef<const kor::DescriptorSet>& shared, const std::vector<Item>& items) const
+            {
+                return Are(_shared, shared) && std::ranges::equal(_of, items, [](const Of& of, const Item& item) {
+                    return Are(of.set, item.set) && of.x == item.groups[0] && of.y == item.groups[1] && of.z == item.groups[2];
+                });
+            }
+
+            std::mutex _mutex;
+            State _shared;
+            std::vector<Of> _of;
+            std::vector<kor::cmd::Value<std::vector<std::byte>>> _pushed;
+            kor::cmd::Compiled _program;
+            bool _made = false, _refused = false;
         };
 
         struct PassContext {

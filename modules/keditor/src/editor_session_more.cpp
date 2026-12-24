@@ -626,6 +626,15 @@ namespace keditor
         return of;
     }
 
+    std::map<std::string, std::set<std::string>> Session::DrawnBy()
+    {
+        std::map<std::string, std::set<std::string>> by;
+        for (const auto& [component, pipeline] : PipelineComponents()) by[component].insert(pipeline);
+        for (const auto& node : Doc().Graph().nodes)
+            for (const auto& material : Doc().Runtime().MaterialsOf(node.id)) by[material].insert(node.id);
+        return by;
+    }
+
     const std::pair<bool, bool>& Session::Drawn(const kecs::Entity entity)
     {
         // Whether each entity can be shown, and is: for every one of them at once, what is under each counted with
@@ -633,7 +642,7 @@ namespace keditor
         if (_drawnAt != Doc().Version() + 1) {
             _drawnAt = Doc().Version() + 1;
             _drawn.clear();
-            const auto pipelines = PipelineComponents();
+            const auto pipelines = DrawnBy();
             const std::function<std::pair<bool, bool>(kecs::Entity)> each = [&](const kecs::Entity one) {
                 std::pair<bool, bool> is { false, false };
                 for (const auto& component : Doc().ComponentsOf(one))
@@ -671,12 +680,13 @@ namespace keditor
     std::vector<std::string> Session::RunsFor(const kecs::Entity entity)
     {
         std::vector<std::string> passes;
-        const auto pipelines = PipelineComponents();
+        const auto pipelines = DrawnBy();
         for (const auto& component : Doc().ComponentsOf(entity)) {
             const auto pipeline = pipelines.find(component);
             if (pipeline == pipelines.end() || !Doc().IsEnabled(entity, component)) continue;
             for (const auto& node : Doc().Graph().nodes)
-                if (const auto input = node.inputs.find("pipeline"); input != node.inputs.end() && input->second.link && input->second.link->node == pipeline->second) passes.push_back(node.id);
+                if (const auto input = node.inputs.find("pipeline"); input != node.inputs.end() && input->second.link && pipeline->second.contains(input->second.link->node)
+                    && !std::ranges::contains(passes, node.id)) passes.push_back(node.id);
         }
         return passes;
     }
@@ -686,7 +696,7 @@ namespace keditor
 
     void Session::SetShown(const kecs::Entity entity, const bool shown)
     {
-        const auto pipelines = PipelineComponents();
+        const auto pipelines = DrawnBy();
         const std::function<void(kecs::Entity)> each = [&](const kecs::Entity one) {
             for (const auto& component : Doc().ComponentsOf(one))
                 if (pipelines.contains(component) && Doc().IsEnabled(one, component) != shown) Doc().SetEnabled(one, component, shown);

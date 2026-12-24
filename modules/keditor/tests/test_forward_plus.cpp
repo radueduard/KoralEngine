@@ -763,76 +763,22 @@ TEST(ForwardPlus, TheProjectOpensInTheEditor) {
             EXPECT_EQ(hidden, expected) << "with " << chosen << " chosen";
         };
         expectLeftOut({ &meshletPages, &rayPages }, "vertices");
-        // A material is in use when a pass left running reads it: the forward pass's by the meshlets too, through the
-        // forward Draw's buffer; the blended pipeline's by every renderer, for the glass.
-        EXPECT_TRUE(session.MaterialInUse("forward"));
-        EXPECT_FALSE(session.MaterialInUse("ray tracer"));
-        EXPECT_TRUE(session.MaterialInUse("forward blended"));
-        // The inspector: what the two materials have alike once, set in both; the ray tracer's own shut.
+        // Every renderer draws an entity by the one material it has.
         const kecs::Entity ball = doc.World().FindEntity("Ball 0 0");
-        ASSERT_TRUE(std::ranges::contains(doc.ComponentsOf(ball), std::string("ray tracer"))) << "it has the ray tracer's material too";
+        EXPECT_TRUE(std::ranges::contains(doc.ComponentsOf(ball), std::string("PbrMaterial")));
         session.Select(ball);
         wait(4, 0.05);
-        EXPECT_TRUE(shows("Shared material"));
-        EXPECT_TRUE(shows("2 pipelines, one value each"));
-        EXPECT_TRUE(shows("● forward") && shows("○ ray tracer")) << "which of them a pass uses now";
-        EXPECT_TRUE(shows("no pass uses it now")) << "the ray tracer's own, while vertices are drawn";
-        EXPECT_FALSE(shows("reflectionBlur")) << "shut";
-        EXPECT_TRUE(shows("transparency")) << "the forward pass's own, under it";
+        EXPECT_TRUE(shows("roughness"));
 
         session.Choose("renderer", 1);
         for (int i = 0; i < 8; ++i) Frame();
         expectLeftOut({ &vertexPages, &rayPages }, "meshlets");
-        EXPECT_TRUE(session.MaterialInUse("forward")) << "the meshlets read it through the forward Draw's buffer";
-        EXPECT_FALSE(session.MaterialInUse("ray tracer"));
+        EXPECT_TRUE(shows("roughness"));
 
         session.Choose("renderer", 2);
         for (int i = 0; i < 8; ++i) Frame();
         expectLeftOut({ &vertexPages, &meshletPages, &shadowPages }, "rays");
-        EXPECT_FALSE(session.MaterialInUse("forward"));
-        EXPECT_TRUE(session.MaterialInUse("ray tracer"));
-        EXPECT_TRUE(session.MaterialInUse("forward blended")) << "the rays see the glass by it";
-        wait(4, 0.05);
-        EXPECT_TRUE(shows("reflectionBlur")) << "the ray tracer's own, open";
-        EXPECT_FALSE(shows("transparency")) << "the forward pass's, shut";
-        EXPECT_TRUE(shows("○ forward") && shows("● ray tracer"));
-        // Set once, a shared field is each material's.
-        const auto roughness = [&](const char* material) { return *doc.Field(ball, material, "roughness").Number(); };
-        const double was = roughness("forward");
-        EXPECT_NEAR(roughness("ray tracer"), was, 1e-6) << "given the forward pass's when it was made";
-        // One set apart from outside the inspector — a script, say — is said at once, and made alike again by a press.
-        EXPECT_FALSE(shows("differs"));
-        ASSERT_TRUE(doc.SetField(ball, "PbrMaterial", "roughness", kgraph::Value(0.5)));
-        wait(8, 0.3);
-        EXPECT_TRUE(shows("differs")) << "the forward pass's is not the ray tracer's now";
-        {
-            // Down the inspector to it: in a window this high, it is below the inspector's edge. The pointer goes over
-            // the inspector, wherever the panels are: above the pill, which is in it.
-            auto& input = editor->SceneInput();
-            std::optional<kor::Vec2> pill;
-            std::function<void(kui::RenderObject&)> visit = [&](kui::RenderObject& o) {
-                if (!pill && o.DebugText() == "differs") pill = o.ToGlobal(o.Size() * 0.5f);
-                o.VisitChildren(visit);
-            };
-            if (auto* root = editor->Interface().RootRenderObject()) visit(*root);
-            ASSERT_TRUE(pill);
-            input.FeedMousePosition({ pill->x, 400.f });
-            Frame();
-            for (int i = 0; i < 20; ++i) { input.FeedScroll({ 0.f, -3.f }); Frame(); }
-            wait(4, 0.1);
-            pill.reset();
-            if (auto* root = editor->Interface().RootRenderObject()) visit(*root);
-            ASSERT_TRUE(pill);
-            ASSERT_LT(pill->y, 880.f) << "in sight";
-            input.FeedMousePosition(*pill);
-            Frame();
-            input.FeedMouseButton(kor::MouseButton::eLeft, true);
-            Frame();
-            input.FeedMouseButton(kor::MouseButton::eLeft, false);
-            wait(8, 0.3);
-        }
-        EXPECT_NEAR(roughness("forward"), was, 1e-6) << "pressed, each is the ray tracer's: the one in use";
-        EXPECT_FALSE(shows("differs"));
+        EXPECT_TRUE(shows("roughness"));
         session.Choose("renderer", 0);
         for (int i = 0; i < 4; ++i) Frame();
         session.Select(kecs::NullEntity);
@@ -1030,9 +976,9 @@ TEST(ForwardPlus, TheGraphIsWorkedOn) {
 
         // The graph and the scene are side by side, and the panels say what each entity is.
         session.Select(floor);
-        EXPECT_TRUE(shows("PASSES, AS THEY ARE DRAWN") && shows("fps")) << "both at once";
+        EXPECT_TRUE(shows("draw forward") && shows("fps")) << "both at once";
         EXPECT_TRUE(shows("Transform") && shows("Run by") && shows("draw forward") && shows("Under"));
-        EXPECT_TRUE(shows("pipeline's own")) << "a pipeline's component: a material";
+        EXPECT_TRUE(shows("material · ")) << "what it is drawn with: which asset it follows, or that it is its own";
         shot("entity");
         session.Select(std::string("hdr"));
         for (int i = 0; i < 6; ++i) Frame();
