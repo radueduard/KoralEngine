@@ -6,9 +6,9 @@ plugins {
 // The engine from Kotlin: a scene's entities and graph, scripts as classes, and the host that loads them again.
 dependencies {
     implementation(kotlin("stdlib"))
-    api("koral:koral:0.1.0")
-    api("koral:koral-ui:0.1.0")     // a project's scripts have all of Koral: its UI and its networking too
-    api("koral:koral-net:0.1.0")
+    api("koral:koral:2.0.0")
+    api("koral:koral-ui:2.0.0")     // a project's scripts have all of Koral: its UI and its networking too
+    api("koral:koral-net:2.0.0")
 }
 
 // What the engine's programs start a JVM with, inside their own process, to run a project's Kotlin scripts:
