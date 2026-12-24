@@ -99,6 +99,9 @@ namespace keditor
         return it == Scenes().end() ? nullptr : it->second;
     }
 
+    // One that could not be initialised is destroyed without its Shutdown.
+    PlayScene::~PlayScene() { if (_document) Scenes().erase(_document.get()); }
+
     void PlayScene::Initialize()
     {
         New();
@@ -111,15 +114,15 @@ namespace keditor
     void PlayScene::FixedUpdate()
     {
         if (!_document || !_playing) return;
-        _document->Scripts().FixedUpdate(static_cast<float>(Time::FixedDeltaTime()));
+        _document->Scripts().FixedUpdate(static_cast<float>(time.FixedDeltaTime()));
         // The graph's fixed pages run on this frame: it has a step in it.
-        _document->Runtime().FixedStep(static_cast<float>(Time::FixedDeltaTime()));
+        _document->Runtime().FixedStep(static_cast<float>(time.FixedDeltaTime()));
     }
     void PlayScene::StepOnce()
     {
         if (!_document) return;
-        _document->Scripts().FixedUpdate(SceneTime().FixedDeltaTime());
-        _document->Runtime().FixedStep(SceneTime().FixedDeltaTime());
+        _document->Scripts().FixedUpdate(time.FixedDeltaTime());
+        _document->Runtime().FixedStep(time.FixedDeltaTime());
     }
     void PlayScene::Restart()
     {
@@ -132,27 +135,27 @@ namespace keditor
         _replaced.clear();      // the frame one may have been drawn in is done
         if (_onFrame) _onFrame();
         if (!_document || !_playing) return;
-        _document->Scripts().Update(static_cast<float>(Time::FrameTime()));
+        _document->Scripts().Update(static_cast<float>(time.FrameTime()));
         // The clips, after what the scripts chose of them: their late updates see the pose of this frame.
-        _document->Animate(static_cast<float>(Time::FrameTime()));
+        _document->Animate(static_cast<float>(time.FrameTime()));
     }
     void PlayScene::LateUpdate()
     {
         if (!_document) return;
-        if (_playing) _document->Scripts().LateUpdate(static_cast<float>(Time::FrameTime()));
+        if (_playing) _document->Scripts().LateUpdate(static_cast<float>(time.FrameTime()));
         _document->Scripts().Prepare();
         // What the graph is told of the frame: how big the window is, and whose debug shapes a DebugDraw node draws.
-        _document->Runtime().SetScreenExtent(SceneWindow().Extent());
-        _document->Runtime().SetScreenLook(ScreenFormat(SceneWindow()), SceneWindow().PixelRatio());
+        _document->Runtime().SetScreenExtent(window->Extent());
+        _document->Runtime().SetScreenLook(ScreenFormat(*window), window->PixelRatio());
         // How far the frame is between the last fixed step and the next: what is drawn between two steps' states.
-        _document->Runtime().SetFixedFraction(SceneTime().FixedStepFraction());
+        _document->Runtime().SetFixedFraction(time.FixedStepFraction());
         // The editor's shapes are drawn by the editor's own passes, when there are any: not by a node of the scene's.
-        _document->Runtime().SetDebugDraw(_overlay ? nullptr : &SceneDebug());
+        _document->Runtime().SetDebugDraw(_overlay ? nullptr : &debug);
         _document->Update();
-        if (_overlay) _overlay->Update(SceneWindow().Extent(), &SceneDebug());
+        if (_overlay) _overlay->Update(window->Extent(), &debug);
         // What the scripts show over the game: here, when this is the game's own window — not an editor's view of it,
         // which shows it in its Game panel (GameScene).
-        if (!_edited) _interfaces.Show(Graph(), *_document, SceneInput(), SceneWindow().Extent(), static_cast<float>(Time::FrameTime()));
+        if (!_edited) _interfaces.Show(Graph(), *_document, input, window->Extent(), static_cast<float>(time.FrameTime()));
     }
 
     void PlayScene::EditAs()
@@ -192,7 +195,7 @@ namespace keditor
     void GameScene::FixedUpdate()
     {
         // Its own runtime runs the same fixed pages, on the same steps, while the scene plays.
-        if (_runtime && _play.Playing()) _runtime->FixedStep(static_cast<float>(Time::FixedDeltaTime()));
+        if (_runtime && _play.Playing()) _runtime->FixedStep(static_cast<float>(time.FixedDeltaTime()));
     }
     void GameScene::Update() { _before.reset(); }
 
@@ -225,13 +228,13 @@ namespace keditor
         _runtime->SetView(_view);
         _runtime->SetEditorView(_view.has_value());
         _runtime->SetHidden(_view ? _hidden : std::set<kecs::Entity> {});
-        _runtime->SetScreenExtent(SceneWindow().Extent());
-        _runtime->SetScreenLook(ScreenFormat(SceneWindow()), SceneWindow().PixelRatio());
+        _runtime->SetScreenExtent(window->Extent());
+        _runtime->SetScreenLook(ScreenFormat(*window), window->PixelRatio());
         _runtime->Update();
         // What the scripts show over the game, in the Game panel: its size, its keys and mouse — what the scripts read. Not
         // in a view of the editor's own (a second view, split beside the first): there is one game, seen from its camera.
         if (_view) _interfaces.Clear(Graph());
-        else _interfaces.Show(Graph(), document, SceneInput(), SceneWindow().Extent(), static_cast<float>(Time::FrameTime()));
+        else _interfaces.Show(Graph(), document, input, window->Extent(), static_cast<float>(time.FrameTime()));
     }
 
     void GameScene::Shutdown()

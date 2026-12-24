@@ -265,7 +265,7 @@ TEST(ForwardPlus, TheGraphIsBuiltRunsAndIsSavedAsAProject) {
         const kecs::Entity camera = doc.World().FindEntity("Camera");
         ASSERT_TRUE(doc.World().Has(camera, doc.World().Find("FlyCamera")));
         const kecs::Vec3 stood = doc.World().PositionOf(camera), faced = doc.World().RotationOf(camera);
-        auto& input = editing.scene->SceneInput();
+        auto& input = editing.scene->input;
         input.FeedKey(kor::Key::eW, true);
         for (int i = 0; i < 4; ++i) Frame();
         EXPECT_EQ(doc.World().PositionOf(camera), stood) << "nothing moves it until the right button is held";

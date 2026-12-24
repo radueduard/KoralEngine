@@ -166,7 +166,7 @@ int main(const int argc, char** argv)
     }
     if (!screenshot.empty()) {
         // The window's picture, as it was drawn: copied out a few frames running, and read once the copy has arrived.
-        const kor::UVec2 size = running->SceneWindow().Extent();
+        const kor::UVec2 size = running->window->Extent();
         auto readback = kor::Buffer::RawBuilder {}.SetRawSize(static_cast<kor::i64>(size.x) * size.y * 4)
             .SetUsage(kor::Buffer::Usage::eTransferDst).SetType(kor::Buffer::Type::eReadback).Build();
         auto& copy = running->Graph().Add<CopyScreen>(kor::ResourceRef<const kor::Buffer>(readback));

@@ -143,7 +143,7 @@ KoralDebugDraw* kengine_debug(KengineDocument* document)
     return Guarded([&] {
         auto* scene = keditor::PlayScene::Of(Doc(document));
         // (A KoralDebugDraw is a kor::DebugDraw, as Koral's own C interface hands one over.)
-        return scene ? reinterpret_cast<KoralDebugDraw*>(&scene->SceneDebug()) : nullptr;
+        return scene ? reinterpret_cast<KoralDebugDraw*>(&scene->debug) : nullptr;
     }, static_cast<KoralDebugDraw*>(nullptr));
 }
 

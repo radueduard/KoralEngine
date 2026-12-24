@@ -7059,12 +7059,12 @@ namespace keditor
         _session->LoadObjects();
         // The editor's view, its gizmo and its picking, as the scene updates: in the frame being made.
         _play->EditAs();                    // picked from and drawn over, whatever its graph is
-        _play->SetInput(&_game->SceneInput(), &_game->SceneWindow());   // a script that is steered reads the Game panel's keys and mouse, in its size
-        _play->OnFrame([this] { if (_session) _session->Tick(SceneInput(), static_cast<float>(SceneTime().FrameTime())); });
+        _play->SetInput(&_game->input, &*_game->window);   // a script that is steered reads the Game panel's keys and mouse, in its size
+        _play->OnFrame([this] { if (_session) _session->Tick(input, static_cast<float>(time.FrameTime())); });
         Document::Alias(&Graph(), &_play->Graph());     // whoever is handed this scene is after the one it edits
         _session->HostScripts(_scriptsHost);
         if (!_projectPath.empty()) _session->OpenProject(_projectPath);
-        _session->window = &SceneWindow();      // what the title bar's own buttons act on
+        _session->window = &*window;      // what the title bar's own buttons act on
         // In the theme this user left it in — unless it keeps nothing of theirs (a test's).
         _ui = std::make_unique<kui::Ui>(EditorRoot(_session), kui::UiSettings {}.SetTheme(std::getenv("KORAL_ENGINE_NO_LAYOUT") ? kui::Theme::Dark() : Session::SavedTheme()));
         Graph().Add<kui::UiPass>(*_ui);
@@ -7077,17 +7077,17 @@ namespace keditor
         if (_session) {
             const std::string title = !_session->HasProject() ? std::string("Koral Engine")
                 : std::format("{} — {}{} — Koral Engine", _session->CurrentProject().name, _session->SceneName(), _session->ReadOnly() ? " (read-only)" : "");
-            if (title != SceneWindow().Title()) SceneWindow().SetTitle(title);
+            if (title != window->Title()) window->SetTitle(title);
         }
         // Gone to another window: what was held is let go, as the letting go will not be heard. Looking round, above all.
-        if (const bool focused = SceneWindow().IsFocused(); focused != _focused) {
-            if (std::exchange(_focused, focused)) SceneInput().ReleaseAll();
+        if (const bool focused = window->IsFocused(); focused != _focused) {
+            if (std::exchange(_focused, focused)) input.ReleaseAll();
         }
         // Looking round, the mouse's own movement: not the pointer's, a pixel of the screen at a time and sped up.
-        SceneInput().SetCursorMode(_session->Aiming() ? kor::Input::CursorMode::eCaptured : kor::Input::CursorMode::eNormal);
-        _session->UpdateLook(static_cast<float>(Time::FrameTime()));
-        _session->UpdateThumbnails(static_cast<float>(Time::FrameTime()));
-        _session->UpdateView(static_cast<float>(Time::FrameTime()));
+        input.SetCursorMode(_session->Aiming() ? kor::Input::CursorMode::eCaptured : kor::Input::CursorMode::eNormal);
+        _session->UpdateLook(static_cast<float>(time.FrameTime()));
+        _session->UpdateThumbnails(static_cast<float>(time.FrameTime()));
+        _session->UpdateView(static_cast<float>(time.FrameTime()));
         _ui->Update();
         // A theme chosen from a menu: put on now the menu is done with, every panel built again in it.
         if (_session->themeChosen) {
@@ -7095,7 +7095,6 @@ namespace keditor
             _session->themeChosen.reset();
         }
         // Control+S saves, Control+R runs — unless a field is being typed into.
-        const kor::Input& input = SceneInput();
         const bool control = input.IsKeyHeld(kor::Key::eLeftControl) || input.IsKeyHeld(kor::Key::eRightControl);
         // The keys an editor's hands know: taking back, and — with nothing typed into and the view not being flown —
         // the gizmo's tools, framing, and removing what is picked.
@@ -7133,7 +7132,7 @@ namespace keditor
 
     void EditorScene::Shutdown()
     {
-        Session::KeepWindow(SceneWindow());
+        Session::KeepWindow(*window);
         if (_play) { _play->OnFrame({}); _play->SetInput(nullptr); }
         _ui.reset();
         _session.reset();

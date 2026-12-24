@@ -63,8 +63,8 @@ int main(const int argc, char** argv)
     // As this user last left it — not for a run of so many frames, or one that arranges and saves.
     const bool kept = keditor::Session::keepsWindow = frames <= 0 && !arrange;
     const keditor::Session::SavedWindow last = kept ? keditor::Session::LastWindow() : keditor::Session::SavedWindow {};
-    kor::Scene* opened = app.Open("Editor", std::move(scene), { .title = "Koral Engine", .extent = last.extent, .vsync = vsync, .position = last.position });
-    if (last.maximized) editor->SceneWindow().ToggleMaximize();
+    kor::SceneBase* opened = app.Open("Editor", std::move(scene), { .title = "Koral Engine", .extent = last.extent, .vsync = vsync, .position = last.position });
+    if (last.maximized) editor->window->ToggleMaximize();
     // Another editor opened from one on the same project (File, Open another editor): its scene, not the one the project starts with.
     if (!sceneName.empty() && editor->CurrentSession().HasProject() && sceneName != editor->CurrentSession().SceneName()
         && !editor->CurrentSession().OpenScene(sceneName))

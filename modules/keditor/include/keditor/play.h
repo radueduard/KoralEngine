@@ -26,6 +26,7 @@ namespace keditor
         /** @brief Runs the scene file at @p file, or an empty scene when there is none. */
         explicit PlayScene(std::filesystem::path file = {});
         explicit PlayScene(const kor::SceneArgs& arguments);    ///< "scene": the file.
+        ~PlayScene() override;
 
         void Initialize() override;
         void FixedUpdate() override;
@@ -75,12 +76,12 @@ namespace keditor
          *        editor showing the scene in a panel says its own.
          */
         void SetInput(const kor::Input* input, const kor::Window* window = nullptr) { _input = input; _inputWindow = window; }
-        [[nodiscard]] const kor::Input& ScriptInput() { return _input ? *_input : SceneInput(); }
+        [[nodiscard]] const kor::Input& ScriptInput() { return _input ? *_input : input; }
         /**
          * @brief How big, in pixels, the window is whose mouse the scripts read (ScriptInput): what its positions are
          *        from the top-left of — to make a ray of the cursor through the scene's camera.
          */
-        [[nodiscard]] kor::UVec2 ScriptViewport() const { return _inputWindow ? _inputWindow->Extent() : SceneWindow().Extent(); }
+        [[nodiscard]] kor::UVec2 ScriptViewport() const { return _inputWindow ? _inputWindow->Extent() : window->Extent(); }
 
     private:
         std::filesystem::path _file;

@@ -390,7 +390,7 @@ TEST_F(DrawTest, AnImageThatGoesIsLeftOutOfTheDebugShapes) {
     graph.Add("debug", "DebugDraw").Wire("image", "canvas");
     graph.Add("show", "Blit").Wire("source", "canvas").Wire("destination", "screen");
 
-    kor::DebugDraw& draw = scene->SceneDebug();
+    kor::DebugDraw& draw = scene->debug;
     scene->runtime->SetDebugDraw(&draw);
     Run(graph);
     ASSERT_TRUE(scene->runtime->Ok());

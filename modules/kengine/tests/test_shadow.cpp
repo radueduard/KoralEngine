@@ -57,7 +57,7 @@ TEST(ShadowGate, AScriptMovesTheLightAndAGraphicsScriptMakesItsCamera) {
     { std::ofstream(project / "project.json") << "{\n  \"koral-engine-project\": 1,\n  \"name\": \"Shadow\",\n  \"scenes\": [\"main\"],\n  \"start\": \"main\"\n}\n"; }
     kor::Shader::AddSearchPath(project / "shaders", true);
 
-    kor::Scene* scene = TestApp()->OpenOffscreen("Play", { .title = "shadow", .extent = { Size, Size } });
+    kor::Scene* scene = dynamic_cast<kor::Scene*>(TestApp()->OpenOffscreen("Play", { .title = "shadow", .extent = { Size, Size } }));
     ASSERT_NE(scene, nullptr);
     const auto readback = kor::Buffer::RawBuilder{}.SetRawSize(Size * Size * 4).SetUsage(kor::Buffer::Usage::eTransferDst).SetType(kor::Buffer::Type::eReadback).Build();
     scene->Graph().Add<ReadScreen>(kor::ResourceRef<const kor::Buffer>(readback));

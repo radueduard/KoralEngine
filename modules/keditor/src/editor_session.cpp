@@ -937,7 +937,7 @@ namespace keditor
         Document& doc = Doc();
         kecs::World& world = doc.World();
         kgraph::Runtime& runtime = doc.Runtime();
-        kor::DebugDraw& debug = _play.SceneDebug();
+        kor::DebugDraw& debug = _play.debug;
         KeepScene(seconds);
         TrackUndo(seconds, input.IsMouseButtonHeld(kor::MouseButton::eLeft));
 

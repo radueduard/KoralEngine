@@ -15,6 +15,7 @@ import koral.Mat4
 import koral.Quat
 import koral.Resource
 import koral.Scene
+import koral.SceneBase
 import koral.Vec2
 import koral.Vec3
 import koral.Vec4
@@ -71,14 +72,15 @@ class World internal constructor(internal val document: MemorySegment) {
 
     companion object {
         /** The engine's side of [scene]: one of its scenes, "Play" or "Editor". Null for any other. */
-        fun of(scene: Scene): World? {
+        fun of(scene: SceneBase): World? {
+            if (scene !is Scene) return null        // no graph: none of the engine's
             val document = Native.kengine_document.invokeExact(scene.graph.nativeHandle) as MemorySegment
             return if (document == MemorySegment.NULL) null else World(document).also { it.scene = scene }
         }
     }
 
     /** The scene this is the engine's side of: its window, its time. Null for a world not found through [of]. */
-    var scene: Scene? = null
+    var scene: SceneBase? = null
         private set
     /** Whether the scene plays: its scripts are updated. On for a scene run on its own; in an editor, when Play is pressed. */
     var playing: Boolean

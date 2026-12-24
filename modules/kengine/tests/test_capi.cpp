@@ -56,7 +56,7 @@ namespace {
     protected:
         void SetUp() override {
             if (!s_app) GTEST_SKIP() << "no Vulkan device: " << s_reason;
-            scene = s_app->OpenOffscreen("Play", { .title = "play", .extent = { 32, 32 } });
+            scene = dynamic_cast<kor::Scene*>(s_app->OpenOffscreen("Play", { .title = "play", .extent = { 32, 32 } }));
             ASSERT_NE(scene, nullptr) << "the library's Play scene";
             // What koral_scene_graph hands a program that opened the scene through koral_c.h.
             doc = kengine_document(reinterpret_cast<KoralFrameGraph*>(&scene->Graph()));
@@ -114,9 +114,9 @@ namespace {
 
 TEST_F(CApiTest, EntitiesAndComponentsByHandle) {
     // Run on its own, the scene's scripts read its own window's keys and mouse.
-    EXPECT_EQ(reinterpret_cast<kor::Input*>(kengine_script_input(doc)), &scene->SceneInput());
+    EXPECT_EQ(reinterpret_cast<kor::Input*>(kengine_script_input(doc)), &scene->input);
     // And draw their debug lines with the scene's.
-    EXPECT_EQ(reinterpret_cast<kor::DebugDraw*>(kengine_debug(doc)), &scene->SceneDebug());
+    EXPECT_EQ(reinterpret_cast<kor::DebugDraw*>(kengine_debug(doc)), &scene->debug);
 
     EXPECT_EQ(kecs_entity_count(world), 0u);
     const KecsEntity lamp = kengine_entity_create(doc, "Lamp");

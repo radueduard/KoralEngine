@@ -106,7 +106,7 @@ namespace {
             return found;
         }
         void Click(const kor::Vec2 at) {
-            auto& input = editor->SceneInput();
+            auto& input = editor->input;
             input.FeedMousePosition(at);
             Frame();
             input.FeedMouseButton(kor::MouseButton::eLeft, true);
@@ -116,7 +116,7 @@ namespace {
             Frame();
         }
         void RightClick(const kor::Vec2 at) {
-            auto& input = editor->SceneInput();
+            auto& input = editor->input;
             input.FeedMousePosition(at);
             Frame();
             input.FeedMouseButton(kor::MouseButton::eRight, true);
@@ -314,11 +314,11 @@ TEST_F(EditorTest, AnInterfaceOverTheGameIsInTheGamePanel) {
     EXPECT_GE(composed, 9);
     EXPECT_LE(composed, 11) << "once a frame: by the Game panel alone";
     ASSERT_NE(ui.RootRenderObject(), nullptr);
-    const kor::UVec2 panel = game->SceneWindow().Extent();
+    const kor::UVec2 panel = game->window->Extent();
     const kor::Vec2 laid = ui.RootRenderObject()->Size() * ui.PixelScale();
     EXPECT_NEAR(laid.x, static_cast<float>(panel.x), 1.f) << "as wide as the Game panel";
     EXPECT_NEAR(laid.y, static_cast<float>(panel.y), 1.f);
-    EXPECT_NE(panel, editor->SceneWindow().Extent()) << "the panel, not the editor's window";
+    EXPECT_NE(panel, editor->window->Extent()) << "the panel, not the editor's window";
     Doc().HideInterface(&ui);
     for (int i = 0; i < 2; ++i) Frame();
     const int after = composed;
@@ -374,8 +374,8 @@ TEST_F(EditorTest, AScenesTreeIsChangedByOneEditorAtATime) {
 
     // Each says in its title which scene it has, and whether it is another's to change.
     for (int i = 0; i < 2; ++i) Frame();
-    EXPECT_NE(second->SceneWindow().Title().find("— level —"), std::string::npos) << second->SceneWindow().Title();
-    EXPECT_EQ(second->SceneWindow().Title().find("read-only"), std::string::npos) << second->SceneWindow().Title();
+    EXPECT_NE(second->window->Title().find("— level —"), std::string::npos) << second->window->Title();
+    EXPECT_EQ(second->window->Title().find("read-only"), std::string::npos) << second->window->Title();
     // Another editor, opened from one: this program again, on the project, with the scene asked for.
     const std::string command = other.AnotherEditorCommand("level");
     EXPECT_NE(command.find(directory.string()), std::string::npos) << command;
@@ -385,7 +385,7 @@ TEST_F(EditorTest, AScenesTreeIsChangedByOneEditorAtATime) {
     ASSERT_TRUE(other.OpenScene(Session().SceneName())) << other.Status();
     EXPECT_TRUE(other.ReadOnly());
     for (int i = 0; i < 2; ++i) Frame();
-    EXPECT_NE(second->SceneWindow().Title().find("(read-only)"), std::string::npos) << second->SceneWindow().Title();
+    EXPECT_NE(second->window->Title().find("(read-only)"), std::string::npos) << second->window->Title();
     support::App()->Close(*editor);
     editor = nullptr;
     EXPECT_TRUE(until([&] { return !other.ReadOnly(); })) << "taken over once let go of: " << other.Status();
@@ -437,7 +437,7 @@ TEST_F(EditorTest, AProjectIsMadeSavedAndOpenedAgain) {
     // Control+S, with a change to save.
     Doc().CreateEntity("One more");
     EXPECT_TRUE(Doc().Dirty());
-    auto& input = editor->SceneInput();
+    auto& input = editor->input;
     input.FeedKey(kor::Key::eLeftControl, true);
     Frame();
     input.FeedKey(kor::Key::eS, true);
@@ -522,7 +522,7 @@ TEST_F(EditorTest, ThePointerPicksMakesAndAdds) {
 
     // Looked for by what it does, not what it is called: typed, the list is the kinds that fit, best first.
     const auto type = [&](const std::string& text) {
-        for (const char c : text) { editor->SceneInput().FeedText(std::u32string(1, static_cast<char32_t>(c))); Frame(); }
+        for (const char c : text) { editor->input.FeedText(std::u32string(1, static_cast<char32_t>(c))); Frame(); }
         for (int i = 0; i < 3; ++i) Frame();
     };
     type("run compute");
@@ -531,9 +531,9 @@ TEST_F(EditorTest, ThePointerPicksMakesAndAdds) {
     Sheet("find");
     // Enter adds the first: it is on the graph where the click was, and the inspector is its.
     const auto nodes = Doc().Graph().nodes.size();
-    editor->SceneInput().FeedKey(kor::Key::eEnter, true);
+    editor->input.FeedKey(kor::Key::eEnter, true);
     Frame();
-    editor->SceneInput().FeedKey(kor::Key::eEnter, false);
+    editor->input.FeedKey(kor::Key::eEnter, false);
     for (int i = 0; i < 3; ++i) Frame();
     ASSERT_EQ(Doc().Graph().nodes.size(), nodes + 1);
     EXPECT_EQ(Doc().Graph().nodes.back().type, "ComputePass") << "a pipeline and its dispatch, the first that fits";
@@ -639,7 +639,7 @@ TEST_F(EditorTest, DISABLED_Sheets) {
         for (int i = 0; i < 4; ++i) Frame();
         Sheet("node-fresh-image");
     }
-    auto& input = editor->SceneInput();
+    auto& input = editor->input;
     input.FeedMousePosition({ 330.f, 77.f });
     Frame();
     input.FeedMouseButton(kor::MouseButton::eLeft, true);
@@ -2357,7 +2357,7 @@ TEST_F(EditorTest, NodesAreFoundByWhatSomeoneWouldCallThem) {
 
     // And in the editor: Control+Space opens the list, wherever the pointer is.
     Open();
-    auto& input = editor->SceneInput();
+    auto& input = editor->input;
     input.FeedKey(kor::Key::eLeftControl, true);
     Frame();
     input.FeedKey(kor::Key::eSpace, true);
@@ -2975,7 +2975,7 @@ TEST_F(EditorTest, MaterialsAreDrawnByTheirKindsShading) {
 
     // Dragged with the mouse, a number goes down, and up no further than its limit: metallic, in the viewer's list.
     {
-        auto& input = editor->SceneInput();
+        auto& input = editor->input;
         const auto drag = [&](const float by) {
             input.FeedMousePosition({ 1010.f, 587.f });
             Frame();
@@ -3036,7 +3036,7 @@ TEST_F(EditorTest, LookingRoundIsSmoothAndLosesNothing) {
     const auto project = scene::MakeProject("looking");
     Open(project.directory);
     for (int i = 0; i < 6; ++i) Frame();
-    auto& input = editor->SceneInput();
+    auto& input = editor->input;
     auto& camera = Session().camera;
     const kor::Vec2 over = Session().viewport->Size().x > 0 ? kor::Vec2(1000.f, 300.f) : kor::Vec2(1000.f, 300.f);
     input.FeedMousePosition(over);
@@ -3272,7 +3272,7 @@ TEST_F(EditorTest, AnEntityDraggedIntoTheAssetsIsAPrefab) {
     Sheet("prefab before");
 
     // Picked up in the outliner, let go over the Assets panel.
-    auto& input = editor->SceneInput();
+    auto& input = editor->input;
     input.FeedMousePosition({ 120.f, 131.f });
     Frame();
     input.FeedMouseButton(kor::MouseButton::eLeft, true);
@@ -3371,7 +3371,7 @@ TEST_F(EditorTest, TheSceneTreesMenusHaveSubmenusBesideThem) {
     EXPECT_TRUE(Shows("Delete, with what is under it"));
     EXPECT_FALSE(Shows("New entity under it"));
     EXPECT_FALSE(Shows("Empty entity")) << "until it is come onto";
-    auto& input = editor->SceneInput();
+    auto& input = editor->input;
     // Rename, Duplicate, Delete, a line, then Create under it: 6 + 3 × 36 + 9 + 18 below where it opened.
     input.FeedMousePosition({ 170.f, 131.f + 141.f });
     EXPECT_TRUE(Shows("Empty entity")) << "beside it, as the pointer comes onto it";
@@ -3541,7 +3541,7 @@ TEST_F(EditorTest, DISABLED_FlyingThroughAProjectTakesNoLongerThanStandingStill)
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count() / frames;
     };
     const double still = time([](int) {});
-    auto& input = editor->SceneInput();
+    auto& input = editor->input;
     const kor::Vec2 middle { 930.f, 350.f };       // over the scene's picture
     input.FeedMousePosition(middle);
     Frame();
@@ -3864,7 +3864,7 @@ TEST_F(EditorTest, TheGridsSettingsAreChangedInTheirPopup) {
     ASSERT_TRUE(label);
     const float from = label->first.x + 96.f + 20.f, row = (label->first.y + label->second.y) * 0.5f;
     const float cell = Session().SceneGrid().cell;
-    auto& input = editor->SceneInput();
+    auto& input = editor->input;
     input.FeedMousePosition({ from, row });
     Frame();
     input.FeedMouseButton(kor::MouseButton::eLeft, true);
